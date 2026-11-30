@@ -180,6 +180,23 @@ function effectOf(bucket: Bucket, amount: number): number {
  * starts empty and blended equals the whole total; the tagging layer fills them
  * in downstream from the platform exports.
  */
+/** Channels whose Tally ledgers are named for them and are given to that channel by name. Only Flipkart: Amazon and
+ *  Blinkit keep their report-based split (changing them would move published months). */
+const NAMED_CHANNELS: { channel: 'Flipkart'; re: RegExp }[] = [{ channel: 'Flipkart', re: /\bflipkart\b/i }];
+
+/** ₹ magnitude of a line booked on ledgers named for a channel (the ledger itself or a parent group). */
+export function namedChannelSplit(line: LineTotal): TallyBucketLine['named'] {
+  const out: NonNullable<TallyBucketLine['named']> = {};
+  for (const c of line.contributors) {
+    const names = [c.node.name, ...(c.node.path ?? [])];
+    const hit = NAMED_CHANNELS.find((n) => names.some((x) => n.re.test(x)));
+    if (!hit) continue;
+    const amount = MAGNITUDE_LINES.has(line.lineKey) ? Math.abs(c.node.amount) : c.node.amount;
+    out[hit.channel] = r2((out[hit.channel] ?? 0) + Math.abs(effectOf(line.bucket, amount)));
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function buildTallyLines(lines: Record<string, LineTotal>): TallyBucketLine[] {
   const out: TallyBucketLine[] = [];
   for (const group of CLOSE_GROUPS) {
@@ -196,6 +213,7 @@ function buildTallyLines(lines: Record<string, LineTotal>): TallyBucketLine[] {
         total: line.effect,
         byChannel: {},
         blended: line.effect,
+        ...(namedChannelSplit(line) ? { named: namedChannelSplit(line) } : {}),
       });
     }
   }

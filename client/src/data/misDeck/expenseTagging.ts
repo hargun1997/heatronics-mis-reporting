@@ -154,7 +154,8 @@ export function tagTallyLines(
   return tallyLines.map((line) => {
     const perChannel = tags.byLineChannel[line.lineKey];
     const bySales = tags.bySalesByLine[line.lineKey] ?? 0;
-    if (!perChannel && !bySales) return line; // no evidence → stays fully blended
+    const named = line.named;
+    if (!perChannel && !bySales && !named) return line; // no evidence → stays fully blended
 
     const byChannel: Partial<Record<SalesChannel, number>> = {};
     for (const ch of SALES_CHANNELS) {
@@ -162,6 +163,8 @@ export function tagTallyLines(
       if (bySales && posTotal > 0 && (posNet[ch] ?? 0) > 0) {
         mag = r2(mag + bySales * ((posNet[ch] ?? 0) / posTotal));
       }
+      // A ledger named for the channel is Tally's own attribution: the channel carries at least that much.
+      if ((named?.[ch] ?? 0) > mag) mag = r2(named![ch]!);
       if (mag) byChannel[ch] = r2(-mag); // cost sign, matching `total`
     }
 

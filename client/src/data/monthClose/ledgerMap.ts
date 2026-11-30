@@ -82,6 +82,14 @@ export const SEED_LEDGER_MAP: Record<string, string> = {
   'channel fees & commissions': 'ff_channel_fees',
   'amazon channel fees': 'ff_channel_fees',
   'blinkit channel fees': 'ff_channel_fees',
+  // Flipkart (books from Sep 2026): group "Flipkart Channel Fees" under Channel Fees & Commissions. The ad fee is
+  // marketing, so the group's children map one by one (the group is then superseded by them, see pickNodes).
+  'flipkart channel fees': 'ff_channel_fees',
+  'fixed fees-flipkart': 'ff_channel_fees',
+  'flipkart -commision fees': 'ff_channel_fees',
+  'flipkart -commission fees': 'ff_channel_fees',
+  'flipkart commission fees': 'ff_channel_fees',
+  'flipkart ad services fee': 'sm_total',
   'd2c fees': 'ff_channel_fees',
   'freight charges shiprocket': 'ff_channel_fees',
   // Amazon FBA fulfilment lines and their adjustments (FY26-27 exports break

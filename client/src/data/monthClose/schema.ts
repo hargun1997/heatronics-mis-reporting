@@ -137,6 +137,8 @@ export interface TallyBucketLine {
   blended: number;
   /** Set when the reports said more than Tally booked on this line: ₹ cut from each channel by the cap (positive). See misDeck/channelAlloc.ts. */
   over?: Partial<Record<SalesChannel, number>>;
+  /** ₹ (positive) of this line booked on ledgers named for one channel (e.g. "Flipkart Channel Fees"); a floor for that channel's share. */
+  named?: Partial<Record<SalesChannel, number>>;
 }
 
 /**

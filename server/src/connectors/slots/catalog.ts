@@ -332,9 +332,9 @@ export const SLOT_SOURCES: SlotSourceDef[] = [
     line: 'Pulled from the Amazon Sales & Traffic report (child ASIN, whole month). This is the data behind the Business Report.',
     pull: amazonBusinessReport },
   { connectorId: 'flipkart', slotId: 'settlement', source: 'upload', via: 'Manual upload',
-    line: 'Flipkart API waits for approval. Its API has no fee or settlement data.' },
+    line: 'Optional. Tally holds the Flipkart totals and fees; the Flipkart Seller API gives sales per product. Its API has no fee or settlement data.' },
   { connectorId: 'flipkartads', slotId: 'ad-spend', source: 'upload', via: 'Manual upload',
-    line: 'Flipkart API waits for approval. Its API has no ads data.' },
+    line: 'Optional. Tally holds the Flipkart ad fee (Flipkart Ad Services Fee). Upload only for ad spend per product.' },
   { connectorId: 'blinkit', slotId: 'order-charges', source: 'upload', via: 'Manual upload', line: 'Blinkit has no API.' },
 
   // D2C

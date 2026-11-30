@@ -212,7 +212,7 @@ export const CONNECTOR_RULES: ConnectorRule[] = [
     ],
   },
   {
-    connectorId: 'flipkart', label: 'Flipkart Seller', channel: 'Flipkart', group: 'Marketplace', wiring: 'wired', seq: 13, mapping: 'done', pending: 'Upload the Settled Transactions report each month. Flipkart is a separate channel, as Amazon is.',
+    connectorId: 'flipkart', label: 'Flipkart Seller', channel: 'Flipkart', group: 'Marketplace', wiring: 'wired', seq: 13, mapping: 'done', pending: 'Optional upload. Tally holds the Flipkart totals and fees; the Flipkart Seller API gives sales per product.',
     summary: 'Flipkart net revenue and marketplace fees, from Settled Transactions.',
     files: [
       {
@@ -226,7 +226,7 @@ export const CONNECTOR_RULES: ConnectorRule[] = [
     ],
   },
   {
-    connectorId: 'flipkartads', label: 'Flipkart Ads (PLA/PCA)', channel: 'Flipkart', group: 'Marketing', wiring: 'wired', seq: 14, mapping: 'done', pending: 'Upload the Consolidated FSN report each month (PLA, and PCA if you run it).',
+    connectorId: 'flipkartads', label: 'Flipkart Ads (PLA/PCA)', channel: 'Flipkart', group: 'Marketing', wiring: 'wired', seq: 14, mapping: 'done', pending: 'Optional upload. Tally holds the Flipkart ad fee; upload the Consolidated FSN report only for ad spend per product.',
     summary: 'Flipkart ad spend for each product. Part of Sales & Marketing.',
     files: [
       {

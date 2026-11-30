@@ -115,7 +115,7 @@ test('missing reports: every slot for last month, automatic ones included, each 
   assert.equal(amz.severity, 'high', 'required, past the 10th');
   assert.match(amz.fix, /Pull/);
   assert.match(items.find((i) => i.id === 'slot:blinkit')!.detail, /covers 5–23 Oct only/);
-  assert.match(items.find((i) => i.id === 'slot:flipkart')!.detail, /0 rows/);
+  assert.ok(!items.some((i) => i.id === 'slot:flipkart'), 'Flipkart upload is optional (Tally + API): no Fix item');
   // serverItems uses the full check when reports are given (no old upload:* items).
   const all = serverItems({ today: '2026-11-12', health: null, chart: null, tb: null, tally: null, committed: new Set(), everUsed: new Set(['flipkart']), anomalies: [], reports, locked: new Set() });
   assert.ok(all.some((i) => i.id === 'slot:meta'));
