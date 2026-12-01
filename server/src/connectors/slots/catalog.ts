@@ -20,9 +20,11 @@ import { metaInsights } from '../sources/meta.js';
 import { readSheet, TRANZACT_SHEETS } from '../sources/sheets.js';
 import { computedCharges } from '../sources/shiprocket.js';
 import { computedFreight } from '../sources/delhivery.js';
+import { opsFlipkartAds, opsFlipkartEarnings, opsFlipkartOrders } from '../sources/opsFlipkart.js';
+import { flipkartAdsFacts, flipkartOrderFacts } from './map/flipkart.js';
 import { amazonAdsProductFacts, googleCampaignFacts, googleProductFacts, metaProductFacts, type GadsRow, type MetaProductRow } from './map/ads.js';
 import { financesToFacts, type FinWindow } from './map/amazonFinances.js';
-import { addDays, monthDays, rangeEnd } from './map/common.js';
+import { addDays, inr, monthDays, rangeEnd } from './map/common.js';
 import { easebuzzPayoutFacts, tranzactSheetForMonth } from './map/feeds.js';
 import { productionBomCosts, salesTrafficRows } from './map/costs.js';
 import type { FeedTask, PullContext, SlotPull, SlotSourceDef } from './types.js';
@@ -110,6 +112,46 @@ async function amazonAdsProduct(ctx: PullContext): Promise<SlotPull> {
     out.warnings.push(`Partial: Ops has SP through ${ops.through.SP}, SB through ${ops.through.SB ?? '—'}, SD through ${ops.through.SD ?? '—'}; Amazon direct: ${e instanceof Error ? e.message : String(e)}`);
     return out;
   }
+}
+
+// ---- Flipkart: from Ops' stored copy (Seller API orders + Seller Hub feed) -----------------------------------------
+
+/** Sales per order day × seller SKU, returns netted, fees from the Seller Hub rate card. The Earnings Summary checks it. */
+async function flipkartSales(ctx: PullContext): Promise<SlotPull> {
+  const { first, last } = monthDays(ctx.periodKey);
+  const end = rangeEnd(ctx.periodKey);
+  const [ops, earn] = await Promise.all([opsFlipkartOrders(first, end), opsFlipkartEarnings(ctx.periodKey).catch(() => null)]);
+  const out = flipkartOrderFacts(ops.lines, first, end);
+  const warnings: string[] = [];
+  if (end < last) warnings.push(`${ctx.periodKey} is not finished. Read to ${end}.`);
+  const trace = [`Flipkart orders from Ops' stored copy (BigQuery, read only; Ops loaded them ${ops.loadedAt ?? 'at an unknown time'})`, ...out.trace];
+  if (earn) trace.push(`Check: Flipkart's Earnings Summary for ${ctx.periodKey} shows fees ${inr(earn.fees)} (before GST) on sales of ${inr(earn.sale)}. It counts by settlement date, so it is close, not equal.`);
+  else trace.push(`No Earnings Summary for ${ctx.periodKey} in Ops yet (the Mac Chrome task posts it on the 1st).`);
+  return {
+    facts: out.facts,
+    rowCount: ops.lines.length,
+    trace,
+    warnings,
+    emptyOk: out.facts.length === 0,
+    note: 'Built from Flipkart orders (by order date), not from the settlement file. Returns are netted. Fees are estimated from the Seller Hub rate card.',
+  };
+}
+
+/** Ad spend per product (Seller Hub product report) + campaign spend on days with no product report. */
+async function flipkartAds(ctx: PullContext): Promise<SlotPull> {
+  const { first, last } = monthDays(ctx.periodKey);
+  const end = rangeEnd(ctx.periodKey);
+  const [ads, earn] = await Promise.all([opsFlipkartAds(first, end), opsFlipkartEarnings(ctx.periodKey).catch(() => null)]);
+  const out = flipkartAdsFacts(ads.product, ads.campaign, first, end);
+  out.trace.unshift(`Flipkart Ads from Ops' stored copy of the Seller Hub reports (BigQuery, read only), ${first} → ${end}`);
+  const total = (out.facts ?? []).reduce((t, f) => t + (f.spend ?? 0), 0);
+  if (earn && earn.ads > 0) {
+    out.trace.push(`Check: Flipkart's Earnings Summary for ${ctx.periodKey} shows ads ${inr(earn.ads)}.`);
+    if (earn.ads - total > Math.max(500, earn.ads * 0.1)) out.warnings.push(`The ads reports in Ops hold ${inr(total)}, but Flipkart's Earnings Summary shows ${inr(earn.ads)}. Some days are missing: upload the Flipkart Ads report for the month.`);
+  }
+  if (end < last) out.warnings.push(`${ctx.periodKey} is not finished. Read to ${end}.`);
+  out.note = 'Built from the Seller Hub ads reports that Ops stores. Campaign spend on days with no product report has no product.';
+  return out;
 }
 
 // ---- Meta: ad level × product ------------------------------------------------
@@ -331,10 +373,12 @@ export const SLOT_SOURCES: SlotSourceDef[] = [
     parserId: 'amazonbiz', needs: ['lwaClientId', 'lwaClientSecret', 'refreshToken'], connectHint: 'Not connected. Add the shared secrets spapi-*. The app needs the Brand Analytics or Selling Partner Insights role.',
     line: 'Pulled from the Amazon Sales & Traffic report (child ASIN, whole month). This is the data behind the Business Report.',
     pull: amazonBusinessReport },
-  { connectorId: 'flipkart', slotId: 'settlement', source: 'upload', via: 'Manual upload',
-    line: 'Optional. Tally holds the Flipkart totals and fees; the Flipkart Seller API gives sales per product. Its API has no fee or settlement data.' },
-  { connectorId: 'flipkartads', slotId: 'ad-spend', source: 'upload', via: 'Manual upload',
-    line: 'Optional. Tally holds the Flipkart ad fee (Flipkart Ad Services Fee). Upload only for ad spend per product.' },
+  { connectorId: 'flipkart', slotId: 'settlement', source: 'api', via: 'Ops (Flipkart Seller API)', needs: [],
+    line: 'Read from the Flipkart orders that Ops stores (Seller API, every 30 minutes): sales per product, returns netted, fees from the rate card. Optional: Tally holds the totals. Upload the settlement file to use real fees.',
+    pull: flipkartSales },
+  { connectorId: 'flipkartads', slotId: 'ad-spend', source: 'api', via: 'Ops (Seller Hub ads feed)', needs: [],
+    line: 'Read from the Flipkart Ads reports that Ops stores (Mac Chrome task, daily). Optional: Tally holds the ad fee. Upload the Consolidated FSN report for a full month.',
+    pull: flipkartAds },
   { connectorId: 'blinkit', slotId: 'order-charges', source: 'upload', via: 'Manual upload', line: 'Blinkit has no API.' },
 
   // D2C

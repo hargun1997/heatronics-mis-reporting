@@ -74,6 +74,20 @@ export function deckItems(deck: Pick<LiveDeckData, 'completeness' | 'productGaps
         detail: `Tally is complete, it ties (worst ${tie?.worstResidualPct?.toFixed(1) ?? '0'}%) and stock is posted.`, fix: '1. Check the month on Live MIS. 2. Click Lock.',
         href: `/reporting/mis/live?month=${k}#close`, sig: 'ready' });
     }
+    // A channel with orders (≥ ₹10,000 ex-GST) but no sales booked in Tally, in a finished month, under the 5 % share
+    // that blocks the close (tallyGaps): e.g. Flipkart invoices not imported yet (Nov 2026). The books win in every table,
+    // so the channel shows ₹0 until they are booked.
+    if (c.hasTally && k < thisMonth) {
+      const gaps = new Set((c.tallyGaps ?? []).map((g) => g.channel));
+      for (const ch of c.tie?.channels ?? []) {
+        if (gaps.has(ch.channel) || ch.net == null || ch.net < 10_000 || ch.tally > 0.5) continue;
+        out.push({ id: `unbooked:${k}:${ch.channel}`, area: 'close', severity: 'medium', period: k,
+          title: `${monthName(k)}: ${ch.channel} sold about ${inr(ch.net)}, but Tally has no ${ch.channel} sales`,
+          detail: `Orders from ${ch.sources.join(', ') || 'the connector'} show about ${inr(ch.net)} ex-GST. Tally has ₹0 on the ${ch.channel} sales ledger, so Live MIS shows ${ch.channel} at ₹0 for the month.`,
+          fix: `1. Import the ${ch.channel} invoices for ${monthName(k)} into Tally. 2. Book them on the ${ch.channel} sales ledger. 3. Pull Tally on Setup.`,
+          href: `/reporting/mis/live?month=${k}#close`, sig: sig(Math.round(ch.net / 5000)) });
+      }
+    }
     if (c.bom && !c.bom.exact) out.push({ id: `bom:${k}`, area: 'products', severity: 'low', period: k, title: `${monthName(k)} uses the BOM of another month`, detail: c.bom.note, fix: 'Pull the BOM pricing report for the month on Setup.', href: `/reporting/mis/connectors?view=uploads#tranzact`, sig: sig(c.bom.month) });
   }
   // A month the published workbook had, now shown from Tally (10 Nov 2026): say how far the two differ, once.

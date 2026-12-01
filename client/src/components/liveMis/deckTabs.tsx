@@ -632,11 +632,11 @@ function FullPnlTable({ slice, firstCol, level, pctHeader = false }: { slice: Sl
   );
 }
 
-function BasisNote({ slice, dim, hasTally }: { slice: SlicePnl; dim: string; hasTally: boolean }) {
+function BasisNote({ slice, dim, hasTally, footed }: { slice: SlicePnl; dim: string; hasTally: boolean; footed?: boolean }) {
   return (
     <Note>
-      Each {dim} column is its own connector numbers to CM2 (channel-specific fees &amp; ad spend, BOM cost + factory overhead (Tally’s actual where booked, else 10%)); CM3,
-      OPEX and finance are spread pro-rata by sales.{' '}
+      {footed ? <>Each {dim} column is footed to the Channel P&amp;L to CM2 (books win; fees and ad spend split by each product’s own report figure, BOM cost + the rest of COGM by material). </> : null}
+      {footed ? 'CM3, OPEX and finance are spread pro-rata by sales. ' : <>Each {dim} column is its own connector numbers to CM2 (channel-specific fees &amp; ad spend, BOM cost + factory overhead (Tally’s actual where booked, else 10%)); CM3, OPEX and finance are spread pro-rata by sales. </>}
       {slice.tied ? (
         <>The <span className="italic">Recon to Tally</span> column carries what the connectors do not see, so every line sums across the columns to the Tally <span className="font-medium text-slate-500">Total</span>.</>
       ) : hasTally ? 'Totals are for this slice.' : (
@@ -775,19 +775,21 @@ export function ChannelsTab({ period, periods, cells, periodKeys, completeness }
 // SKU (all, full P&L)
 // ============================================================================
 
-export function SkuTab({ period, cells, periodKeys }: { period: PeriodAgg; cells: SkuCell[]; periodKeys: Set<string> }) {
+export function SkuTab({ period, cells, periodKeys, completeness = {} }: { period: PeriodAgg; cells: SkuCell[]; periodKeys: Set<string>; completeness?: Record<string, PeriodCompleteness> }) {
+  // Footed to the Channel P&L (channelFoot.ts), the same cells as the SKU × channel matrix: Σ products = the P&L to CM2.
+  const footed = useMemo(() => footCellsToChannels(cells, period.memberAggs?.length ? period.memberAggs : [period], completeness), [cells, period, completeness]);
   const slice = useMemo(() => {
-    const s = slicePnl(period, cells, periodKeys, 'sku');
+    const s = slicePnl(period, footed, periodKeys, 'sku');
     // a product whose revenue is mostly a model (workbook OEM / Offline / Blinkit) says so in its column title
     return { ...s, columns: s.columns.map((c) => ((c.modelledRev ?? 0) > 0.5 * c.rev && c.rev > 0 ? { ...c, label: `${c.label} (modelled)` } : c)) };
-  }, [period, cells, periodKeys]);
+  }, [period, footed, periodKeys]);
   const modelled = slice.columns.reduce((t, c) => t + (c.modelledRev ?? 0), 0);
   const notMapped = slice.columns.find((c) => c.key === NO_PRODUCT_LABEL);
   return (
     <div className="space-y-3">
       <SectionAside><LevelBadge level={period.level} published={period.published} /></SectionAside>
       <FullPnlTable slice={slice} firstCol="Line" level={period.level} pctHeader />
-      <BasisNote slice={slice} dim="SKU" hasTally={period.hasTally} />
+      <BasisNote slice={slice} dim="SKU" hasTally={period.hasTally} footed />
       {(modelled > 0 || notMapped) && (
         <Note>
           {modelled > 0 && <>{inr(modelled)} of sales here is modelled (OEM, Offline and Blinkit in the old workbook: product and units assumed from the channel total), so products are ranked by measured sales. </>}
@@ -815,11 +817,13 @@ export function SkuChannelTab({ period, cells, periodKeys, completeness = {} }: 
   const options = useMemo(() => sliceOptions(cells, periodKeys, orient), [cells, periodKeys, orient]);
   const selected = options.find((o) => o.key === sel)?.key ?? options[0]?.key ?? '';
   const columnBy: SliceColumnBy = orient === 'sku' ? 'channel' : 'sku';
+  // Same footed cells as the matrix, so a SKU's or a channel's slice adds up to the Channel P&L.
+  const footed = useMemo(() => footCellsToChannels(cells, period.memberAggs?.length ? period.memberAggs : [period], completeness), [cells, period, completeness]);
   const slice = useMemo(() => {
     if (mode === 'matrix' || !selected) return null;
-    const s = slicePnl(period, cells, periodKeys, columnBy, orient === 'sku' ? { product: selected } : { channel: selected as SalesChannel });
+    const s = slicePnl(period, footed, periodKeys, columnBy, orient === 'sku' ? { product: selected } : { channel: selected as SalesChannel });
     return columnBy === 'channel' ? { ...s, columns: s.columns.map((c) => ({ ...c, label: chName(c.key) })) } : s;
-  }, [mode, period, cells, periodKeys, columnBy, orient, selected, chName]);
+  }, [mode, period, footed, periodKeys, columnBy, orient, selected, chName]);
   if (options.length === 0) return <Empty what="SKU × channel data" />;
   return (
     <div className="space-y-3">
@@ -848,8 +852,8 @@ export function SkuChannelTab({ period, cells, periodKeys, completeness = {} }: 
           {slice && <FullPnlTable slice={slice} firstCol={orient === 'sku' ? 'Line (channels to the right)' : 'Line (SKUs to the right)'} level={period.level} pctHeader />}
           <Note>
             {orient === 'sku' ? `Full P&L for “${selected}” across every channel it sold in.` : `Full P&L for every SKU under ${chName(selected)}.`}{' '}
-            Net revenue to CM2 is each column’s own connector numbers (channel-specific fees &amp; ad); CM3, OPEX and finance are
-            spread pro-rata by sales. Totals are for this slice, not the whole company.
+            Net revenue to CM2 matches the Channel P&L: product numbers are footed to the books (fees and ad spend by each
+            product’s own report figure). CM3, OPEX and finance are spread by sales. Totals are for this slice, not the whole company.
           </Note>
         </>
       )}

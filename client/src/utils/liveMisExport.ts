@@ -508,13 +508,17 @@ function unitsSheet(deck: LiveDeckData): XLSX.WorkSheet {
 }
 
 function skuCellsSheet(deck: LiveDeckData, merged: boolean): XLSX.WorkSheet {
-  const head = ['Month', 'Channel', 'Product', 'Revenue', 'COGS', 'Channel & fulfilment', 'Ad spend', 'Contribution (pre-factory)', 'Units', 'Completeness'];
-  const body = [...deck.skuCells]
+  // The same footed cells as the SKU × channel matrix and the SKU P&L: per month × channel they add up to the Channel P&L to CM2.
+  const costed = new Set(deck.periods.filter((k) => (deck.completeness[k]?.level ?? 'topline') !== 'topline'));
+  const monthAggs = aggregatePeriods(deck.months.filter((m) => costed.has(m.key)), deck.completeness, 'month');
+  const cells = footCellsToChannels(deck.skuCells, monthAggs, deck.completeness);
+  const head = ['Month', 'Channel', 'Product', 'Revenue', 'Material (BOM)', 'Factory and other COGM', 'Channel & fulfilment', 'Ad spend', 'Contribution (CM2)', 'Units', 'Footed to books', 'Completeness'];
+  const body = [...cells]
     .sort((a, b) => a.m.localeCompare(b.m) || a.ch.localeCompare(b.ch) || b.rev - a.rev)
-    .map((c) => [c.m, channelName(c.ch, merged), c.p, round2(c.rev), round2(c.cogs), round2(c.oth), round2(c.ad ?? 0), round2(c.con), c.u,
+    .map((c) => [c.m, channelName(c.ch, merged), c.p, round2(c.rev), round2(c.cogs), round2(c.footed ? c.fac ?? 0 : 0), round2(c.oth), round2(c.ad ?? 0), round2(c.con), c.u, c.footed ? 'Yes' : 'No',
       deck.completeness[c.m]?.locked ? 'Locked' : deck.completeness[c.m]?.published ? 'Published' : deck.completeness[c.m]?.level ?? '']);
   const ws = XLSX.utils.aoa_to_sheet([head, ...body]);
-  setCols(ws, [9, 12, 26, 12, 12, 14, 12, 14, 9, 12]);
+  setCols(ws, [9, 12, 26, 12, 12, 14, 14, 12, 14, 9, 10, 12]);
   return ws;
 }
 
