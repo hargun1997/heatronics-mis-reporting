@@ -43,3 +43,17 @@ test('no Flipkart ledger = the line is unchanged', () => {
   const t: TallyBucketLine = { lineKey: 'sm_total', label: 'S&M', bucket: 'marketing', cascadeLine: 'salesMarketing' as never, total: -100, byChannel: {}, blended: -100 };
   assert.deepEqual(tagTallyLines([t], { byLineChannel: {}, bySalesByLine: {} } as never, {})[0], t);
 });
+
+test('a group skipped for its mapped children still counts a child with no line of its own (it takes the group line)', async () => {
+  const { pickNodes } = await import('../../client/src/data/monthClose/ledgerMap.ts');
+  const grp = node('Channel Fees & Commissions', ['Indirect Expenses'], 1500);
+  const kids = [
+    node('Flipkart Ad Services Fee', ['Indirect Expenses', 'Channel Fees & Commissions'], 1000),
+    node('Flipkart Collection Fee XYZ', ['Indirect Expenses', 'Channel Fees & Commissions'], 500), // unknown name
+  ];
+  const nodes = [{ ...grp, isLeaf: false, depth: 1 }, ...kids.map((k) => ({ ...k, depth: 2 }))];
+  const map = { ...SEED_LEDGER_MAP, 'channel fees & commissions': 'ff_channel_fees' };
+  const { picked, unmapped } = pickNodes(nodes, {}, map);
+  assert.deepEqual(picked.map((p) => [p.node.name, p.lineKey]).sort(), [['Flipkart Ad Services Fee', 'sm_total'], ['Flipkart Collection Fee XYZ', 'ff_channel_fees']]);
+  assert.equal(unmapped.length, 0);
+});

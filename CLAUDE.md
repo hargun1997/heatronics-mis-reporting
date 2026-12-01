@@ -128,17 +128,21 @@ SSRF (`connectors/safeUrl.ts`): the Tally host may not be internal (metadata ser
 - **Flipkart from Ops' stored copy (1 Dec 2026; test `server/test/flipkartOps.test.ts`):** live facts AND the two Flipkart close slots read Ops'
   BigQuery (`sources/opsFlipkart.ts`, SELECT only via `opsBq.ts`): `fk_order_items_latest` (Ops reads the Seller API every 30 min), `fk_ads_product`
   / `fk_ads_campaign` (the Mac Chrome Seller Hub feed, daily) and the monthly Earnings Summary row in `fk_settlement` (`earnings-YYYY-MM`, a
-  cross-check only). Pure mapper `slots/map/flipkart.ts`: per order day × seller SKU, cancelled left out, RETURNED / RETURN_REQUESTED = no sale +
-  ₹300 reverse shipping, revenue = gmv = customer paid incl. GST, fees ESTIMATED from the Seller Hub rate card `FK_RATE` (= Ops `lib/pnl/rules.ts`:
+  cross-check only). Pure mapper `slots/map/flipkart.ts`: per order day × seller SKU, cancelled (status or Ops' filter type) left out, RETURNED = no
+  sale + ₹300 reverse shipping a return, RTO* = no sale and no fee, RETURN_REQUESTED stays a sale, revenue = gmv = customer paid incl. GST, fees ESTIMATED from the Seller Hub rate card `FK_RATE` (= Ops `lib/pnl/rules.ts`:
   commission 0 % to ₹1,000 an item, 12 % before 14 Nov 2026 then 1 %; fixed fee by slab; fees before GST). Oct 2026 check: estimate ₹7,498 vs
-  Earnings Summary ₹7,571 commission + fixed fee. Ads: product rows per SKU spread over their days, campaign spend only on days no product report
-  covers (one fact with no SKU). `sources/flipkart.ts fetchFacts` tries Ops first, the Seller API is the fallback. `flipkart` is in
+  Earnings Summary ₹7,571 commission + fixed fee. Ads: product rows per SKU spread one fact a day, campaign spend only on days no product report
+  covers (facts with no SKU). `sources/flipkart.ts fetchFacts` tries Ops first, the Seller API is the fallback. `flipkart` is in
   `GST_INCLUSIVE_UNSPLIT` (client gstBasis.ts + server ceoSummaryLoad.ts) and the settlement upload sets `gmv`, so Flipkart ex-GST is estimated (5 %)
   and its order total is shown, not judged, in the tie. Marketing by platform: "Flipkart Ads" = max(ads reports, Tally ledgers named for Flipkart
   on S&M). Fix item `unbooked:<month>:<channel>` (client `issues/inbox.ts`): a finished month where a channel's orders are ≥ ₹10,000 ex-GST and
-  Tally has ₹0 on its sales ledger (under the 5 % share that blocks the close).
-- **SKU tables foot to the books (1 Dec 2026):** SKU P&L (`SkuTab`), the SKU × channel / channel × SKU slices and the "SKU Cells" Excel sheet use the
-  same footed cells as the SKU × channel matrix (`footCellsToChannels`), so every product table adds up to the Channel P&L to CM2. Units are not footed.
+  Tally has ₹0 on its sales ledger (under the 5 % share that blocks the close), only from the first month that channel had sales on its own
+  ledger. `opsQuery` refuses an answer that comes in more than one page (callers group in SQL).
+- **SKU Cells Excel sheet (1 Dec 2026):** the same footed cells as the SKU × channel matrix sheet (`footCellsToChannels`), so per month ×
+  channel they add up to the Channel P&L to CM2; rows of months that are not footed carry their own factory figure. The on-screen SKU P&L and
+  slices keep raw cells plus their "Recon to Tally" column (footed cells there would split BOM cost vs factory differently from Tally).
+- **Ledger groups (1 Dec 2026, `pickNodes`):** a group skipped because some children map to other lines gives its line to the children that
+  have none, so a new sibling ledger (e.g. a new Flipkart fee next to "Flipkart Ad Services Fee") never drops out of the cascade.
 - API versions: `GOOGLE_ADS_API_VERSION` (default v25), `META_GRAPH_VERSION` (default v25.0), same env names as Ops.
 - `/api/connectors/facts` runs every source in parallel (Live MIS run-rate). The month-end close is fed per slot (below).
 

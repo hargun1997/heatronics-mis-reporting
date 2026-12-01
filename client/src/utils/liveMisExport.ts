@@ -30,6 +30,7 @@ import { buildMisFormatWorkbook } from './misFormatExport';
 import type { BalanceSheet, CashFlow } from '../data/statements/statements';
 import { MIS_SHEET_ROWS_NORMALISED } from '../data/misDeck/misSheet';
 import { footCellsToChannels, NOT_MAPPED } from '../data/misDeck/channelFoot';
+import { cellFactory } from '../data/misDeck/liveAnalytics';
 import {
   LIVE_EXPORT_EVERYTHING, liveMisFormatSource, misSourceWithCash,
   type LiveExportOptions, type LiveStatements,
@@ -515,8 +516,13 @@ function skuCellsSheet(deck: LiveDeckData, merged: boolean): XLSX.WorkSheet {
   const head = ['Month', 'Channel', 'Product', 'Revenue', 'Material (BOM)', 'Factory and other COGM', 'Channel & fulfilment', 'Ad spend', 'Contribution (CM2)', 'Units', 'Footed to books', 'Completeness'];
   const body = [...cells]
     .sort((a, b) => a.m.localeCompare(b.m) || a.ch.localeCompare(b.ch) || b.rev - a.rev)
-    .map((c) => [c.m, channelName(c.ch, merged), c.p, round2(c.rev), round2(c.cogs), round2(c.footed ? c.fac ?? 0 : 0), round2(c.oth), round2(c.ad ?? 0), round2(c.con), c.u, c.footed ? 'Yes' : 'No',
-      deck.completeness[c.m]?.locked ? 'Locked' : deck.completeness[c.m]?.published ? 'Published' : deck.completeness[c.m]?.level ?? '']);
+    .map((c) => {
+      // A month that is not footed (no Tally / top line): factory = the cell's own figure, so Contribution (CM2) means the same on every row.
+      const fac = c.footed ? c.fac ?? 0 : cellFactory(c);
+      const con = c.footed ? c.con : c.con - fac;
+      return [c.m, channelName(c.ch, merged), c.p, round2(c.rev), round2(c.cogs), round2(fac), round2(c.oth), round2(c.ad ?? 0), round2(con), c.u, c.footed ? 'Yes' : 'No',
+      deck.completeness[c.m]?.locked ? 'Locked' : deck.completeness[c.m]?.published ? 'Published' : deck.completeness[c.m]?.level ?? ''];
+    });
   const ws = XLSX.utils.aoa_to_sheet([head, ...body]);
   setCols(ws, [9, 12, 26, 12, 12, 14, 14, 12, 14, 9, 10, 12]);
   return ws;

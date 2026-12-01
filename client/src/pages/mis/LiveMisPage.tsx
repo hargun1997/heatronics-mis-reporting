@@ -419,7 +419,7 @@ export function LiveMisPage() {
         {tab === 'products' && (
           <Sections label="Products section">
             <Section id="pr-sku" title="SKU P&L" defaultOpen meta={`P&L per product, ${selLabel}`}>
-              {withPeriod((sel, v) => <SkuTab period={sel} cells={v.skuCells} periodKeys={periodKeys} completeness={completeness} />)}
+              {withPeriod((sel, v) => <SkuTab period={sel} cells={v.skuCells} periodKeys={periodKeys} />)}
             </Section>
             <Section id="pr-units" title="Units sold" meta={`Units per product and channel, ${selLabel}`}>
               {withPeriod((sel, v) => <SkuUnitsTab period={sel} cells={v.skuCells} periodKeys={periodKeys} />)}

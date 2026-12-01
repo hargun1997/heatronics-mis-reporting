@@ -9,8 +9,8 @@
 //          GST), units, orders, fees = Flipkart fees ESTIMATED from the Seller Hub rate card (no fee API).
 //   ads    source 'flipkartads', channel 'Flipkart', per seller SKU (product report), plus one SKU-less fact for
 //          campaign spend on days no product report covers.
-// Lines counted: not cancelled and not returned (RETURNED / RETURN_REQUESTED leave the sale, as in the settlement; a
-// return still costs the reverse-shipping fee).
+// Lines counted: not cancelled and not returned. RETURNED (customer) and RTO* (courier) leave the sale, as in the
+// settlement; a customer return still costs the reverse-shipping fee. RETURN_REQUESTED stays a sale until confirmed.
 // ----------------------------------------------------------------------------
 
 import type { DailyFact } from '../../facts.js';
@@ -51,45 +51,50 @@ export function fkLineFee(day: string, price: number, qty: number): number {
 // ---- Orders → sales facts ------------------------------------------------------------------------------------------
 
 /** One stored order line (fk_order_items_latest). `price` = customer price for the whole line (else selling price). */
-export interface FkOrderLine { date: string; sku: string | null; quantity: number; status: string; price: number }
+export interface FkOrderLine { date: string; sku: string | null; quantity: number; status: string; price: number; cancelled?: boolean; lines?: number }
 
 export const FK_CANCELLED = /^CANCELL?ED$/i;
-export const FK_RETURNED = /^(RETURNED|RETURN_REQUESTED|RETURN_APPROVED|RTO.*)$/i;
+/** A confirmed customer return: the sale leaves and Flipkart charges reverse shipping. RETURN_REQUESTED stays a sale until confirmed. */
+export const FK_RETURNED = /^RETURNED$/i;
+/** A courier return (RTO): the sale leaves, no reverse-shipping fee (Ops' rate card charges customer returns only). */
+export const FK_RTO = /^RTO/i;
 
 export function flipkartOrderFacts(lines: FkOrderLine[], from: string, to: string): { facts: DailyFact[]; trace: string[]; kept: number; cancelled: number; returned: number; fees: number } {
   const by = new Map<string, DailyFact>();
   let cancelled = 0, returned = 0, kept = 0, gross = 0, fees = 0;
   for (const l of lines) {
     if (!l.date || l.date < from || l.date > to) continue;
-    if (FK_CANCELLED.test(l.status)) { cancelled++; continue; }
+    const n = Math.max(1, l.lines ?? 1); // identical lines grouped in SQL
+    if (l.cancelled || FK_CANCELLED.test(l.status)) { cancelled += n; continue; }
+    if (FK_RTO.test(l.status)) { returned += n; continue; }
     const sku = l.sku || 'unknown';
     const k = `${l.date}|${sku}`;
     const f = by.get(k) ?? { source: 'flipkart', channel: 'Flipkart', date: l.date, sku, skuKind: 'sku' as const, revenue: 0, units: 0, orders: 0, fees: 0, gmv: 0 };
     if (FK_RETURNED.test(l.status)) {
       // The sale leaves; Flipkart charges reverse shipping on the return (rate card).
-      returned++;
-      const rev = r2(FK_RATE.reverseShipPerReturnInr * Math.max(1, l.quantity));
+      returned += n;
+      const rev = r2(FK_RATE.reverseShipPerReturnInr * n); // per return, not per unit
       f.fees = r2(f.fees + rev);
       by.set(k, f);
       fees += rev;
       continue;
     }
-    kept++;
-    const fee = fkLineFee(l.date, l.price, l.quantity);
-    f.revenue = r2(f.revenue + l.price);
-    f.gmv = r2((f.gmv ?? 0) + l.price);
-    f.units += l.quantity;
-    f.orders += 1;
+    kept += n;
+    const fee = r2(fkLineFee(l.date, l.price, l.quantity) * n);
+    f.revenue = r2(f.revenue + l.price * n);
+    f.gmv = r2((f.gmv ?? 0) + l.price * n);
+    f.units += l.quantity * n;
+    f.orders += n;
     f.fees = r2(f.fees + fee);
     by.set(k, f);
-    gross += l.price; fees += fee;
+    gross += l.price * n; fees += fee;
   }
   const facts = [...by.values()].filter((f) => f.revenue !== 0 || f.fees !== 0 || f.units !== 0).sort((a, b) => a.date.localeCompare(b.date) || String(a.sku).localeCompare(String(b.sku)));
   return {
     facts, kept, cancelled, returned, fees: r2(fees),
     trace: [
-      `${kept} Flipkart order line(s) kept, ${cancelled} cancelled and ${returned} returned left out (${from} → ${to})`,
-      `Sales ${inr(gross)} (customer paid, incl. GST); Flipkart fees ${inr(fees)} estimated from the Seller Hub rate card (commission, fixed fee, ₹${FK_RATE.reverseShipPerReturnInr} reverse shipping a returned unit)`,
+      `${kept} Flipkart order line(s) kept, ${cancelled} cancelled and ${returned} returned (customer or courier) left out (${from} → ${to})`,
+      `Sales ${inr(gross)} (customer paid, incl. GST); Flipkart fees ${inr(fees)} estimated from the Seller Hub rate card (commission, fixed fee, ₹${FK_RATE.reverseShipPerReturnInr} reverse shipping a customer return; no commission on returned lines)`,
     ],
   };
 }
@@ -106,58 +111,60 @@ const dayList = (from: string, to: string): string[] => {
 };
 
 /**
- * Product rows give spend per seller SKU; campaign spend counts only on days no product report covers (no SKU). The
- * facts are dated on the last covered day of the month, like the upload's "End Time".
+ * Product rows give spend per seller SKU; campaign spend counts only on days no product report covers (no SKU). Each
+ * row's spend is spread evenly over its days (as Ops does), one fact per day, so the month's coverage reads true.
  */
 export function flipkartAdsFacts(product: FkAdsRow[], campaign: FkAdsRow[], first: string, last: string): SlotPull {
   const covered = new Set<string>();
-  const bySku = new Map<string, { name: string; spend: number }>();
-  let through = '';
+  const bySkuDay = new Map<string, { sku: string; name: string; date: string; spend: number }>();
+  const add = (sku: string, name: string, date: string, spend: number) => {
+    const k = `${date}|${sku}`;
+    const e = bySkuDay.get(k) ?? { sku, name, date, spend: 0 };
+    e.spend += spend;
+    bySkuDay.set(k, e);
+  };
+  let products = 0;
   for (const r of product) {
     const days = dayList(r.from, r.to);
     if (!days.length || !(r.spend > 0)) continue;
-    const inMonth = days.filter((d) => d >= first && d <= last);
-    for (const d of inMonth) covered.add(d);
-    if (!inMonth.length) continue;
-    const part = r.spend * (inMonth.length / days.length);
+    const per = r.spend / days.length;
     const sku = (r.sku || '').trim();
-    const key = sku || '';
-    const e = bySku.get(key) ?? { name: (r.name || sku || '').trim(), spend: 0 };
-    e.spend += part;
-    bySku.set(key, e);
-    const end = inMonth[inMonth.length - 1];
-    if (end > through) through = end;
+    for (const d of days) {
+      if (d < first || d > last) continue;
+      covered.add(d);
+      add(sku, (r.name || sku || '').trim(), d, per);
+    }
+    products++;
   }
   let campaignSpend = 0;
   let campaignDays = 0;
   for (const r of campaign) {
     const days = dayList(r.from, r.to);
     if (!days.length || !(r.spend > 0)) continue;
-    const open = days.filter((d) => d >= first && d <= last && !covered.has(d));
-    if (!open.length) continue;
-    campaignSpend += r.spend * (open.length / days.length);
-    campaignDays += open.length;
-    const end = open[open.length - 1];
-    if (end > through) through = end;
+    const per = r.spend / days.length;
+    for (const d of days) {
+      if (d < first || d > last || covered.has(d)) continue;
+      add('', '', d, per);
+      campaignSpend += per;
+      campaignDays++;
+    }
   }
-  const date = through || last;
   const facts: DailyFact[] = [];
-  let noSku = 0;
-  for (const [sku, { name, spend }] of bySku) {
-    if (r2(spend) <= 0) continue;
-    if (!sku) { noSku += spend; continue; }
-    facts.push({ source: 'flipkartads', channel: 'Flipkart', date, sku, skuName: name || sku, skuKind: 'sku', revenue: 0, units: 0, orders: 0, fees: 0, spend: r2(spend) });
+  for (const e of [...bySkuDay.values()].sort((a, b) => a.date.localeCompare(b.date) || a.sku.localeCompare(b.sku))) {
+    const spend = r2(e.spend);
+    if (spend <= 0) continue;
+    if (e.sku) facts.push({ source: 'flipkartads', channel: 'Flipkart', date: e.date, sku: e.sku, skuName: e.name || e.sku, skuKind: 'sku', revenue: 0, units: 0, orders: 0, fees: 0, spend });
+    else facts.push({ source: 'flipkartads', channel: 'Flipkart', date: e.date, revenue: 0, units: 0, orders: 0, fees: 0, spend });
   }
-  const channel = r2(campaignSpend + noSku);
-  if (channel > 0) facts.push({ source: 'flipkartads', channel: 'Flipkart', date, revenue: 0, units: 0, orders: 0, fees: 0, spend: channel });
   const total = r2(facts.reduce((s, f) => s + (f.spend ?? 0), 0));
+  const skus = new Set(facts.filter((f) => f.sku).map((f) => f.sku));
   return {
     facts,
     rowCount: product.length + campaign.length,
     trace: [
-      `${product.length} product report row(s) → ${facts.filter((f) => f.sku).length} product(s) with spend`,
+      `${products} product report row(s) → ${skus.size} product(s) with spend, spread over their days`,
       `Campaign spend ${inr(campaignSpend)} on ${campaignDays} day(s) with no product report stays channel-level (no product)`,
-      `Total Flipkart ad spend ${inr(total)}, dated ${date}`,
+      `Total Flipkart ad spend ${inr(total)}`,
     ],
     warnings: [],
     emptyOk: facts.length === 0,

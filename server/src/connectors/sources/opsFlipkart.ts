@@ -16,17 +16,21 @@ const n = (v: string | null | undefined) => { const x = parseFloat(String(v ?? '
 /** Order lines by IST order day, from..to (inclusive). `through` = the last time Ops loaded Flipkart orders. */
 export async function opsFlipkartOrders(from: string, to: string): Promise<{ lines: FkOrderLine[]; loadedAt: string | null }> {
   const [rows, meta] = await Promise.all([
+    // Identical lines grouped (count in k) to keep the answer small; cancelled = status or Ops' filter type, as in Ops.
     opsQuery(
       `SELECT CAST(date AS STRING) AS d, sku, CAST(quantity AS STRING) AS q, IFNULL(status, '') AS st,
-              CAST(COALESCE(customer_price, selling_price, total_price, 0) AS STRING) AS p
+              CAST(COALESCE(NULLIF(customer_price, 0), NULLIF(selling_price, 0), total_price, 0) AS STRING) AS p,
+              LOGICAL_OR(IFNULL(filter_type, '') = 'cancelled') AS cx, CAST(COUNT(*) AS STRING) AS k
        FROM fk_order_items_latest
-       WHERE date BETWEEN DATE(@from) AND DATE(@to)`,
+       WHERE date BETWEEN DATE(@from) AND DATE(@to)
+       GROUP BY 1, 2, 3, 4, 5`,
       { from, to },
     ),
     opsQuery(`SELECT CAST(MAX(loaded_at) AS STRING) AS at FROM fk_order_items`),
   ]);
   return {
-    lines: rows.map((r) => ({ date: String(r.d ?? ''), sku: r.sku ? String(r.sku) : null, quantity: Math.max(0, n(r.q)), status: String(r.st ?? ''), price: n(r.p) })),
+    lines: rows.map((r) => ({ date: String(r.d ?? ''), sku: r.sku ? String(r.sku) : null, quantity: Math.max(0, n(r.q)), status: String(r.st ?? ''), price: n(r.p),
+      cancelled: String(r.cx) === 'true', lines: Math.max(1, n(r.k)) })),
     loadedAt: meta[0]?.at ? String(meta[0].at) : null,
   };
 }

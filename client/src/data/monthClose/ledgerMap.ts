@@ -312,7 +312,15 @@ export function pickNodes(
       kids.length > 0 &&
       kids.some((k) => k.lineKey !== null && k.lineKey !== 'ignore' && k.lineKey !== lineKey);
 
-    if (supersededByChildren) continue;
+    if (supersededByChildren) {
+      // Children with no line of their own take this group's line (1 Dec 2026, review of PR #467): a new or differently
+      // spelled sibling of a mapped child (e.g. "Flipkart Collection Fee" next to "Flipkart Ad Services Fee") would
+      // otherwise drop out of the cascade. Nested groups inherit in turn as the loop reaches them.
+      for (let j = i + 1; j <= i + kids.length; j++) {
+        if (resolved[j].lineKey === null) resolved[j] = { ...resolved[j], lineKey, fromOverride };
+      }
+      continue;
+    }
 
     picked.push({ node, lineKey, fromOverride });
 

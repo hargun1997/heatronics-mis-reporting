@@ -25,15 +25,23 @@ test('rate card = Ops lib/pnl/rules.ts: commission 0 % to ₹1,000, 12 % before 
 
 test('orders → facts: cancelled left out, returned = no sale but reverse shipping, revenue + gmv = customer paid', () => {
   const out = flipkartOrderFacts([
+    { date: '2026-11-05', sku: 'hcore_XL_Heating_Belt', quantity: 1, status: 'RETURN_REQUESTED', price: 1644 }, // still a sale
+    { date: '2026-11-05', sku: 'hcore_Foot_Warmer', quantity: 1, status: 'RTO_INITIATED', price: 2472 },     // courier return: no fee
+    { date: '2026-11-06', sku: 'hcore_X_Heating_Belt_Lite', quantity: 1, status: 'SHIPPED', price: 799, cancelled: true }, // Ops filter type
+    { date: '2026-11-07', sku: 'hCore_X_Heating_Belt_', quantity: 1, status: 'DELIVERED', price: 1261, lines: 3 },  // 3 identical lines
     { date: '2026-11-03', sku: 'hCore_Neck', quantity: 1, status: 'DELIVERED', price: 2488 },
     { date: '2026-11-03', sku: 'hCore_Neck', quantity: 1, status: 'SHIPPED', price: 2488 },
     { date: '2026-11-03', sku: 'hcore_X_Heating_Belt_Lite', quantity: 1, status: 'CANCELLED', price: 799 },
     { date: '2026-11-04', sku: 'hcore_Knee', quantity: 1, status: 'RETURNED', price: 1628 },
     { date: '2026-10-31', sku: 'hcore_Knee', quantity: 1, status: 'DELIVERED', price: 1628 }, // outside the window
   ], '2026-11-01', '2026-11-30');
-  assert.equal(out.kept, 2);
-  assert.equal(out.cancelled, 1);
-  assert.equal(out.returned, 1);
+  assert.equal(out.kept, 6);
+  assert.equal(out.cancelled, 2);
+  assert.equal(out.returned, 2);
+  assert.equal(out.facts.find((f) => f.sku === 'hcore_XL_Heating_Belt')!.revenue, 1644);
+  assert.ok(!out.facts.some((f) => f.sku === 'hcore_Foot_Warmer'));
+  const x = out.facts.find((f) => f.sku === 'hCore_X_Heating_Belt_')!;
+  assert.deepEqual({ rev: x.revenue, u: x.units, o: x.orders }, { rev: 3783, u: 3, o: 3 });
   const neck = out.facts.find((f) => f.sku === 'hCore_Neck')!;
   assert.deepEqual({ rev: neck.revenue, gmv: neck.gmv, u: neck.units, o: neck.orders, src: neck.source, ch: neck.channel },
     { rev: 4976, gmv: 4976, u: 2, o: 2, src: 'flipkart', ch: 'Flipkart' });
@@ -64,18 +72,18 @@ test('the settlement upload carries gmv too, so a file and an Ops pull read on t
   assert.equal(exGstOf(out.facts[0]).basis, 'estimated');
 });
 
-test('ads: product rows per SKU (spread by days), campaign spend only on days no product report covers', () => {
+test('ads: product rows per SKU spread one fact a day, campaign spend only on days no product report covers', () => {
   const out = flipkartAdsFacts(
     [{ from: '2026-11-25', to: '2026-12-04', sku: 'hcore_Knee', name: 'Knee', spend: 1000 }], // 6 of 10 days in Nov
     [{ from: '2026-11-24', to: '2026-11-24', spend: 200 }, { from: '2026-11-30', to: '2026-11-30', spend: 506 }],
     '2026-11-01', '2026-11-30',
   );
-  const knee = out.facts!.find((f) => f.sku === 'hcore_Knee')!;
-  assert.equal(knee.spend, 600);
-  assert.equal(knee.source, 'flipkartads');
-  const noSku = out.facts!.find((f) => !f.sku)!;
-  assert.equal(noSku.spend, 200); // 30 Nov is covered by the product report
-  assert.ok(out.facts!.every((f) => f.date === '2026-11-30'));
+  const knee = out.facts!.filter((f) => f.sku === 'hcore_Knee');
+  assert.equal(knee.length, 6);
+  assert.equal(Math.round(knee.reduce((t, f) => t + (f.spend ?? 0), 0)), 600);
+  assert.ok(knee.every((f) => f.source === 'flipkartads' && f.spend === 100));
+  const noSku = out.facts!.filter((f) => !f.sku);
+  assert.deepEqual(noSku.map((f) => [f.date, f.spend]), [['2026-11-24', 200]]); // 30 Nov is covered by the product report
 });
 
 test('ads: no rows = a valid empty month', () => {
@@ -90,7 +98,9 @@ test('the Ops queries are SELECT only (the guard refuses anything else)', () => 
 });
 
 test('a finished month with channel orders but no Tally sales on that channel raises one Fix item', () => {
+  const oct = { channel: 'Flipkart', sources: ['flipkart'], gmv: 75252, net: 71669, netBasis: 'estimated', tally: 62165, residual: -9504, judged: false };
   const completeness = {
+    '2026-10': { level: 'full', hasTally: true, closed: true, locked: true, tallyGaps: [], tie: { channels: [oct], breaches: [] } },
     '2026-11': {
       level: 'full', hasTally: true, closed: false, locked: false, tallyGaps: [],
       tie: { periodKey: '2026-11', netRevenue: 0, profit: {}, worstResidualPct: 0, worstLabel: null, breach: false, breaches: [],
@@ -98,10 +108,19 @@ test('a finished month with channel orders but no Tally sales on that channel ra
           { channel: 'Flipkart', sources: ['flipkart'], gmv: 85793, net: 81708, netBasis: 'estimated', tally: 0, residual: -81708, judged: false },
           { channel: 'Amazon', sources: ['amazon'], gmv: 500000, net: 476190, netBasis: 'estimated', tally: 470000, residual: -6190, judged: false },
           { channel: 'Blinkit', sources: ['blinkit'], gmv: 5000, net: 4762, netBasis: 'booked', tally: 0, residual: -4762 },
+          { channel: 'D2C', sources: ['shopify'], gmv: 60000, net: 57142, netBasis: 'estimated', tally: -1200, residual: -58342, judged: false }, // credit notes only
         ] },
     },
   };
   const items = deckItems({ completeness, productGaps: [] } as never).filter((i) => i.id.startsWith('unbooked:'));
   assert.deepEqual(items.map((i) => i.id), ['unbooked:2026-11:Flipkart']);
   assert.match(items[0].title, /Flipkart sold about ₹81,708, but Tally has no Flipkart sales/);
+});
+
+test('before a channel has its own Tally sales ledger, no "sold but not in Tally" item (sales sat inside another ledger)', () => {
+  const completeness = {
+    '2026-08': { level: 'full', hasTally: true, closed: false, locked: false, tallyGaps: [],
+      tie: { channels: [{ channel: 'Flipkart', sources: ['flipkart'], gmv: 30000, net: 28571, netBasis: 'estimated', tally: 0, residual: -28571, judged: false }], breaches: [] } },
+  };
+  assert.equal(deckItems({ completeness, productGaps: [] } as never).filter((i) => i.id.startsWith('unbooked:')).length, 0);
 });
