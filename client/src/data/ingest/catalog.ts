@@ -89,7 +89,7 @@ const SLOTS: ReportSlot[] = [
     note: 'Sessions / units by SKU. Gross of refunds, no fees. Use it for conversion, not the P&L.',
   },
   {
-    connectorId: 'flipkart', slotId: 'settlement', label: 'Settled Transactions', required: true,
+    connectorId: 'flipkart', slotId: 'settlement', label: 'Settled Transactions', required: false,
     accept: '.xlsx,.xls', kind: 'xlsx', parserId: 'flipkart',
     exportSteps: [
       'Flipkart Seller Hub → Reports → Reports Center → Payment Reports (link below)',
@@ -103,7 +103,7 @@ const SLOTS: ReportSlot[] = [
     note: 'Flipkart is its own channel (like Amazon). The "Orders" sheet gives net revenue (Sale Amount − returns) + marketplace fees (commission/shipping/collection) per Seller SKU → Flipkart Net Revenue + Channel & Fulfilment. GST on fees + TCS/TDS are recoverable, excluded. Fully-returned months post nothing.',
   },
   {
-    connectorId: 'flipkartads', slotId: 'ad-spend', label: 'Consolidated FSN ad report', required: true,
+    connectorId: 'flipkartads', slotId: 'ad-spend', label: 'Consolidated FSN ad report', required: false,
     accept: '.csv,.xlsx,.xls', kind: 'xlsx', parserId: 'flipkartads',
     exportSteps: [
       'Flipkart Seller Hub → Ads → Other Reports (link below)',

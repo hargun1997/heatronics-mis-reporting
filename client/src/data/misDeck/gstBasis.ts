@@ -18,7 +18,8 @@ export const gstRateFor = (source: string): number => GST_RATE_BY_SOURCE[source]
 export const gstRateLabel = (rate = DEFAULT_GST_RATE): string => `${Math.round(rate * 1000) / 10}%`;
 
 /** Sources whose `gmv` is GST-inclusive and whose feed has no tax split. */
-export const GST_INCLUSIVE_UNSPLIT = new Set(['shopify', 'amazon']);
+/** Flipkart (1 Dec 2026): order and settlement amounts are customer-paid, incl. GST, with no tax split. */
+export const GST_INCLUSIVE_UNSPLIT = new Set(['shopify', 'amazon', 'flipkart']);
 
 /** reported = the source split the tax; estimated = GMV ÷ (1 + rate); booked = taken as is (settlement / invoice). */
 export type NetBasis = 'reported' | 'booked' | 'estimated';

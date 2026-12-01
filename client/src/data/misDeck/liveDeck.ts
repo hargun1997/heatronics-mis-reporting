@@ -532,11 +532,13 @@ function buildMonth(periodKey: string, reports: ExtractedReport[], monthFacts: D
     if (!label || !f.spend) continue;
     adAttributed.set(label, r2((adAttributed.get(label) ?? 0) + f.spend));
   }
-  const buildMarketingByPlatform = (smTotal: number): Record<string, number> => {
+  // `bookedByPlatform`: ₹ Tally booked on ledgers named for a platform (e.g. "Flipkart Ad Services Fee"). A platform
+  // whose ad report holds less than that shows the booked amount, so Tally's Flipkart ad fee is not lost in "Other".
+  const buildMarketingByPlatform = (smTotal: number, bookedByPlatform: Record<string, number> = {}): Record<string, number> => {
     const out: Record<string, number> = {};
     let attributed = 0;
     for (const label of MARKETING_PLATFORM_ORDER) {
-      const v = r2(adAttributed.get(label) ?? 0);
+      const v = r2(Math.max(adAttributed.get(label) ?? 0, bookedByPlatform[label] ?? 0));
       if (v !== 0) { out[label] = v; attributed = r2(attributed + v); }
     }
     const other = r2(smTotal - attributed);
@@ -602,7 +604,9 @@ function buildMonth(periodKey: string, reports: ExtractedReport[], monthFacts: D
       grossMargin: c.grossMargin, cm1: c.cm1, cm2: c.cm2, cm3: c.cm3,
       ebitda: c.ebitda, netIncome: c.netIncome, cogm: c.cogm,
       channelFulfillment: c.channelFulfillment, salesMarketing: c.salesMarketing,
-      marketingByPlatform: buildMarketingByPlatform(c.salesMarketing),
+      marketingByPlatform: buildMarketingByPlatform(c.salesMarketing, {
+        'Flipkart Ads': tallyLines.filter((l) => l.cascadeLine === 'sales_marketing').reduce((t, l) => t + (l.named?.Flipkart ?? 0), 0),
+      }),
       platformCosts: c.platformCosts, opex: c.opex, nonOperating: c.nonOperating,
       costOfFundraising: c.costOfFundraising, cogmLines: c.cogmLines, opexLines: c.opexLines,
       tallyLines, channelRecon,

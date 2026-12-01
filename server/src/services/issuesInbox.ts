@@ -34,10 +34,10 @@ export const AREA_LABEL: Record<InboxArea, string> = { books: 'Books (Tally)', m
 
 export const sigOf = (...parts: unknown[]) => createHash('sha1').update(JSON.stringify(parts)).digest('hex').slice(0, 12);
 
-/** Manual-upload slots the close needs every month (no API). */
+/** Manual-upload slots the close needs every month (no API). Flipkart is not here: Tally holds its totals and the
+ *  Flipkart Seller API its product split (30 Nov 2026), so its uploads are optional and raise no Fix item. */
+export const NO_FIX_CONNECTORS = new Set(['flipkart', 'flipkartads']);
 export const MANUAL_SLOTS: { connectorId: string; slotId: string; label: string; dueDay: number }[] = [
-  { connectorId: 'flipkart', slotId: 'settlement', label: 'Flipkart settled transactions', dueDay: 10 },
-  { connectorId: 'flipkartads', slotId: 'ad-spend', label: 'Flipkart Ads FSN report', dueDay: 10 },
   { connectorId: 'blinkit', slotId: 'order-charges', label: 'Blinkit payout', dueDay: 10 },
   { connectorId: 'snapmint', slotId: 'settlement', label: 'Snapmint settlement', dueDay: 10 },
   { connectorId: 'shopflo', slotId: 'invoice', label: 'Shopflo invoice', dueDay: 10 },
@@ -87,7 +87,7 @@ export function slotItems(x: Pick<InboxInputs, 'today' | 'reports' | 'locked' | 
   const last = prevMonthOf(x.today.slice(0, 7));
   const day = Number(x.today.slice(8, 10));
   const byConnector = new Map<string, SlotProblem[]>();
-  for (const p of problems) (byConnector.get(p.slot.connectorId) ?? byConnector.set(p.slot.connectorId, []).get(p.slot.connectorId)!).push(p);
+  for (const p of problems) if (!NO_FIX_CONNECTORS.has(p.slot.connectorId)) (byConnector.get(p.slot.connectorId) ?? byConnector.set(p.slot.connectorId, []).get(p.slot.connectorId)!).push(p);
   const out: InboxItem[] = [];
   for (const [cid, list] of byConnector) {
     const name = CONNECTOR_NAME[cid] ?? cid;
@@ -114,9 +114,7 @@ export function slotItems(x: Pick<InboxInputs, 'today' | 'reports' | 'locked' | 
     const fixes: string[] = [];
     if (auto && notConnected) fixes.push(notConnected.connectHint || 'Connect it on Setup.');
     if (auto && !notConnected) fixes.push(`Go to Setup → ${name}. Click Pull for each month. The daily auto-pull also tries last month and this month.`);
-    if (manual) fixes.push(cid.startsWith('flipkart')
-      ? `Download the report from Flipkart Seller Hub. Upload it on Setup → ${name}. The Flipkart API waits for approval.`
-      : `Download the report. Upload it on Setup → ${name}.`);
+    if (manual) fixes.push(`Download the report. Upload it on Setup → ${name}.`);
     if (list.some((p) => p.kind === 'empty')) fixes.push('If the month had no activity, click Done.');
     if (neverUsed) fixes.push(`If you do not use ${name}, click Done.`);
     const monthsText = months.length <= 4 ? months.map(monthLabel).join(', ') : `${monthLabel(months[0])} to ${monthLabel(months[months.length - 1])}`;

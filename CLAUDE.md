@@ -125,6 +125,24 @@ SSRF (`connectors/safeUrl.ts`): the Tally host may not be internal (metadata ser
   (a guard runs before every request). Amazon Ads reports are async: a pull waits ≤ `AMAZON_ADS_WAIT_MS` (12 s), only asks for days
   Amazon keeps (SP 94 d, SB/SD 59 d) and finishes the rest in the background. Flipkart waits ≤ `FLIPKART_PULL_MS` (20 s),
   newest windows first. Both feed `/api/connectors/facts`, which the Live MIS page awaits on load — keep them fast. Flipkart has no fees in its API — the settlement upload stays for the close.
+- **Flipkart from Ops' stored copy (1 Dec 2026; test `server/test/flipkartOps.test.ts`):** live facts AND the two Flipkart close slots read Ops'
+  BigQuery (`sources/opsFlipkart.ts`, SELECT only via `opsBq.ts`): `fk_order_items_latest` (Ops reads the Seller API every 30 min), `fk_ads_product`
+  / `fk_ads_campaign` (the Mac Chrome Seller Hub feed, daily) and the monthly Earnings Summary row in `fk_settlement` (`earnings-YYYY-MM`, a
+  cross-check only). Pure mapper `slots/map/flipkart.ts`: per order day × seller SKU, cancelled (status or Ops' filter type) left out, RETURNED = no
+  sale + ₹300 reverse shipping a return, RTO* = no sale and no fee, RETURN_REQUESTED stays a sale, revenue = gmv = customer paid incl. GST, fees ESTIMATED from the Seller Hub rate card `FK_RATE` (= Ops `lib/pnl/rules.ts`:
+  commission 0 % to ₹1,000 an item, 12 % before 14 Nov 2026 then 1 %; fixed fee by slab; fees before GST). Oct 2026 check: estimate ₹7,498 vs
+  Earnings Summary ₹7,571 commission + fixed fee. Ads: product rows per SKU spread one fact a day, campaign spend only on days no product report
+  covers (facts with no SKU). `sources/flipkart.ts fetchFacts` tries Ops first, the Seller API is the fallback. `flipkart` is in
+  `GST_INCLUSIVE_UNSPLIT` (client gstBasis.ts + server ceoSummaryLoad.ts) and the settlement upload sets `gmv`, so Flipkart ex-GST is estimated (5 %)
+  and its order total is shown, not judged, in the tie. Marketing by platform: "Flipkart Ads" = max(ads reports, Tally ledgers named for Flipkart
+  on S&M). Fix item `unbooked:<month>:<channel>` (client `issues/inbox.ts`): a finished month where a channel's orders are ≥ ₹10,000 ex-GST and
+  Tally has ₹0 on its sales ledger (under the 5 % share that blocks the close), only from the first month that channel had sales on its own
+  ledger. `opsQuery` refuses an answer that comes in more than one page (callers group in SQL).
+- **SKU Cells Excel sheet (1 Dec 2026):** the same footed cells as the SKU × channel matrix sheet (`footCellsToChannels`), so per month ×
+  channel they add up to the Channel P&L to CM2; rows of months that are not footed carry their own factory figure. The on-screen SKU P&L and
+  slices keep raw cells plus their "Recon to Tally" column (footed cells there would split BOM cost vs factory differently from Tally).
+- **Ledger groups (1 Dec 2026, `pickNodes`):** a group skipped because some children map to other lines gives its line to the children that
+  have none, so a new sibling ledger (e.g. a new Flipkart fee next to "Flipkart Ad Services Fee") never drops out of the cascade.
 - API versions: `GOOGLE_ADS_API_VERSION` (default v25), `META_GRAPH_VERSION` (default v25.0), same env names as Ops.
 - `/api/connectors/facts` runs every source in parallel (Live MIS run-rate). The month-end close is fed per slot (below).
 
@@ -605,8 +623,7 @@ SSRF (`connectors/safeUrl.ts`): the Tally host may not be internal (metadata ser
     partial, or re-pulled daily up to the 8th) and this month to date (not Amazon / Amazon Ads / Meta / Google Ads / Shopify / Flipkart, whose
     saved pull would freeze the live run-rate); saves only clean pulls (no warning, all rows in the month, finished month covered), never over an
     upload or into a locked month. Sheet / Business Report / Tally P&L stay on "Pull & save all". State `auto-pull/state`; `GET /api/connectors/auto-pull`.
-- **Manual uploads (reason shown on the slot):** Flipkart settlement + Flipkart Ads FSN (API approval pending; no fees /
-  ads data in its API), Blinkit payout (no API), Snapmint (no API or scheduled export; emailed), Shopflo invoice (one PDF a month: Shopflo's tools have no
+- **Manual uploads (reason shown on the slot):** Blinkit payout (no API), Snapmint (no API or scheduled export; emailed), Shopflo invoice (one PDF a month: Shopflo's tools have no
   billing data).
 - Tests: `npm test` (node:test via tsx, `server/test/*.test.ts`, no network; a test that reaches the object store sets
   `INGEST_STORE=local` + `INGEST_STORE_DIR` before importing it, so it never probes GCP or writes the real bucket — see

@@ -300,7 +300,7 @@ const BLINKIT_SKUS: SkuEntry[] = [
 /**
  * Flipkart Seller SKU / Ad "Sku Id" → FG. The same text ids appear on both the
  * Settled Transactions report (Seller SKU) and the Consolidated FSN ad report
- * (Sku Id), so one map serves both. All ten are the live hCore catalog; the
+ * (Sku Id), so one map serves both. Ten are the hCore catalog, three are the grey bed warmers; the
  * "Lite" suffix is the lower-cost twin, "XL" is the large (X-L) frame.
  */
 const FLIPKART_SKUS: SkuEntry[] = [
@@ -314,6 +314,9 @@ const FLIPKART_SKUS: SkuEntry[] = [
   { platform: 'flipkart', key: 'hcore Bed Warmer Solo', fgId: 'FG-0012', confirmed: true, basis: 'Flipkart "Single Bed Warmer" → hCore Bed Solo' },
   { platform: 'flipkart', key: 'hcore_Bed_Warmer_Dual', fgId: 'FG-0014', confirmed: true, basis: 'Flipkart "hCore Bed Warmer Dual" → hCore Bed Dual' },
   { platform: 'flipkart', key: 'hcore_Rest', fgId: 'FG-0016', confirmed: true, basis: 'Flipkart "hCore Heated Back Rest" → hCore Rest' },
+  { platform: 'flipkart', key: 'Grey Single Analog', fgId: 'FG-0011', confirmed: true, basis: 'Flipkart "Grey Single Analog" bed warmer → HTR-BW-Single-A (Light Grey), as Ops Setup' },
+  { platform: 'flipkart', key: 'Grey Double Analog', fgId: 'FG-0013', confirmed: true, basis: 'Flipkart "Grey Double Analog" bed warmer → HTR-BW-Double-A (Light Grey), as Ops Setup' },
+  { platform: 'flipkart', key: 'Grey Double Digital', fgId: 'FG-0014', confirmed: true, basis: 'Flipkart "Grey Double Digital" bed warmer → HTR-BW-Double-D (Light Grey), as Ops Setup' },
 ];
 
 /**

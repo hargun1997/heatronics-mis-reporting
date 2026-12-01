@@ -776,6 +776,7 @@ export function ChannelsTab({ period, periods, cells, periodKeys, completeness }
 // ============================================================================
 
 export function SkuTab({ period, cells, periodKeys }: { period: PeriodAgg; cells: SkuCell[]; periodKeys: Set<string> }) {
+  // Raw cells + the slice's "Recon to Tally" column (slicePnl), which carries what the products do not, so the total = the books.
   const slice = useMemo(() => {
     const s = slicePnl(period, cells, periodKeys, 'sku');
     // a product whose revenue is mostly a model (workbook OEM / Offline / Blinkit) says so in its column title

@@ -16,12 +16,17 @@
 // date and the price components are kept. Revenue per line = customerPrice,
 // else sellingPrice (Ops' rule; Flipkart's docs don't say line vs unit).
 // Flipkart commission / fees are not in this API → fees stay 0 (warned).
+//
+// Live facts read Ops' stored copy first (sources/opsFlipkart.ts: the same API, loaded every 30 minutes): it
+// nets returns and estimates fees from the Seller Hub rate card (slots/map/flipkart.ts). The API is the fallback.
 // ----------------------------------------------------------------------------
 
 import type { ConnectorDef, Credentials, FetchResult, TestResult } from '../types.js';
 import { monthBounds } from '../types.js';
 import { connectorProvenance, type ConnectorSource, type SkuRow } from '../schema.js';
 import type { DailyFact, FactResult } from '../facts.js';
+import { opsFlipkartOrders } from './opsFlipkart.js';
+import { flipkartOrderFacts } from '../slots/map/flipkart.js';
 
 const HOST = 'api.flipkart.net';
 const BASE = `https://${HOST}`;
@@ -255,7 +260,20 @@ const flipkart: ConnectorDef = {
   },
 
   async fetchFacts(creds: Credentials, fromISO: string, toISO: string): Promise<FactResult> {
+    let opsWhy = '';
+    try {
+      const ops = await opsFlipkartOrders(fromISO, toISO);
+      const out = flipkartOrderFacts(ops.lines, fromISO, toISO);
+      return {
+        facts: out.facts,
+        warnings: [],
+        trace: [`Flipkart orders from Ops' stored copy (BigQuery, read only; Ops loaded them ${ops.loadedAt ?? 'at an unknown time'})`, ...out.trace],
+      };
+    } catch (e) {
+      opsWhy = e instanceof Error ? e.message : String(e);
+    }
     const { items, warnings, trace } = await pull(creds, fromISO, toISO);
+    trace.unshift(`Ops' stored copy not used (${opsWhy}); read the Flipkart Seller API directly`);
     const by = new Map<string, DailyFact>();
     for (const i of items) {
       const sku = i.sku ?? 'unknown';
@@ -266,7 +284,8 @@ const flipkart: ConnectorDef = {
       f.orders += 1;
       by.set(k, f);
     }
-    const facts = [...by.values()].map((f) => ({ ...f, revenue: r2(f.revenue) })).sort((a, b) => a.date.localeCompare(b.date));
+    // customerPrice is what the buyer paid, incl. GST: say so (gstBasis.ts then estimates the ex-GST sales).
+    const facts = [...by.values()].map((f) => ({ ...f, revenue: r2(f.revenue), gmv: r2(f.revenue) })).sort((a, b) => a.date.localeCompare(b.date));
     return { facts, warnings, trace };
   },
 

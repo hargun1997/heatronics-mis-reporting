@@ -37,6 +37,8 @@ export async function opsQuery(sql: string, params: Record<string, string> = {})
   const j = (await res.json().catch(() => ({}))) as any;
   if (!res.ok) throw new Error(`BigQuery ${res.status}: ${String(j?.error?.message || '').slice(0, 200)}`);
   if (!j.jobComplete) throw new Error('BigQuery did not finish in 30 s.');
+  // jobs.query returns one page: refuse a cut answer instead of silently dropping rows (callers aggregate in SQL).
+  if (j.pageToken || Number(j.totalRows ?? 0) > (j.rows?.length ?? 0)) throw new Error(`BigQuery answered ${j.totalRows} rows in more than one page; narrow the query.`);
   const names: string[] = (j.schema?.fields || []).map((f: any) => f.name);
   return (j.rows || []).map((r: any) => Object.fromEntries(names.map((n, i) => [n, r.f[i]?.v ?? null])));
 }

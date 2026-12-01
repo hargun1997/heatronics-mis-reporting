@@ -28,7 +28,8 @@ import type { WorkTask } from './workStore.js';
 // with the Amazon stock valuation shown live on it; the inbox of things to fix sits at the top of Tasks.
 // v3 (9 Nov 2026): TDS planning — pay last month's TDS by the 7th (March by 30 April) with the TDS plan shown live, and the
 // quarterly 26Q / 24Q return.
-export const CALENDAR_VERSION = 3;
+// v4 (30 Nov 2026): Flipkart is in Tally (totals) + the Flipkart Seller API (product split), so its two uploads leave the 10th checklist.
+export const CALENDAR_VERSION = 4;
 
 const H = (id: string) => `/handbook#${id}`;
 const BANKS = [
@@ -357,15 +358,13 @@ export const CALENDAR_TASKS: Partial<WorkTask>[] = [
     arrears: true,
     howTo: 'c28-overview',
     description:
-      '1. Upload the 5 reports that have no API. 2. Clear the Fix items for last month (Tasks → Fix). 3. Lock last month on Live MIS. It must tie to Tally.',
+      '1. Upload the 3 reports that have no API. 2. Clear the Fix items for last month (Tasks → Fix). 3. Lock last month on Live MIS. It must tie to Tally.',
     links: [
       { label: 'Setup', url: '/reporting/mis/connectors?view=uploads' },
       { label: 'Tasks → Fix', url: '/tasks?view=fix' },
       { label: 'Live MIS → Month close', url: '/reporting/mis/live#close' },
     ],
     checklist: [
-      { id: 'flipkart', label: 'Flipkart settled transactions', link: '/reporting/mis/connectors?view=uploads#flipkart' },
-      { id: 'flipkartads', label: 'Flipkart Ads FSN report', link: '/reporting/mis/connectors?view=uploads#flipkartads' },
       { id: 'blinkit', label: 'Blinkit payout', link: '/reporting/mis/connectors?view=uploads#blinkit' },
       { id: 'snapmint', label: 'Snapmint settlement', link: '/reporting/mis/connectors?view=uploads#snapmint' },
       { id: 'shopflo', label: 'Shopflo invoice', link: '/reporting/mis/connectors?view=uploads#shopflo' },

@@ -136,8 +136,8 @@ test('required reports: missing, empty and partial are named; a feed never used 
     rep('amazon', 'business-report', '2026-09', []),   // optional slot: never judged
   ];
   const sep = slotGaps('2026-09', stored);
-  assert.deepEqual(sep.map((g) => [g.connectorId, g.state]), [['flipkart', 'empty'], ['blinkit', 'partial']]);
-  assert.equal(sep[1].detail, 'covers 5–23 Sep only');
+  assert.deepEqual(sep.map((g) => [g.connectorId, g.state]), [['blinkit', 'partial']], 'Flipkart settlement is optional now (Tally + API)');
+  assert.equal(sep[0].detail, 'covers 5–23 Sep only');
   const oct = slotGaps('2026-10', stored);
   assert.deepEqual(oct.map((g) => [g.connectorId, g.state, g.detail]), [['tranzact', 'partial', 'covers 7–13 Oct only'], ['amazon', 'missing', 'not stored']]);
   assert.deepEqual(slotGaps('2026-08', stored), [], 'before a feed first arrived it is not expected');

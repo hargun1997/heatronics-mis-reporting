@@ -1170,8 +1170,9 @@ function parseFlipkartSettlement(wb: XLSX.WorkBook): ParseOutput {
     else if (sale > 0 && refund < 0) units = netRev > 0 ? qty : 0;
     const key = `${date}|${sku}`;
     const e = byKey.get(key);
-    if (e) { e.revenue = r2(e.revenue + netRev); e.fees = r2((e.fees ?? 0) + fee); e.units += units; }
-    else byKey.set(key, { source: 'flipkart', channel: 'Flipkart', date, sku, skuKind: 'sku', revenue: netRev, units, orders: 0, fees: fee });
+    // Sale Amount is what the buyer paid, incl. GST (no tax split): carry it as gmv so gstBasis.ts estimates ex-GST.
+    if (e) { e.revenue = r2(e.revenue + netRev); e.gmv = r2((e.gmv ?? 0) + netRev); e.fees = r2((e.fees ?? 0) + fee); e.units += units; }
+    else byKey.set(key, { source: 'flipkart', channel: 'Flipkart', date, sku, skuKind: 'sku', revenue: netRev, gmv: netRev, units, orders: 0, fees: fee });
   }
 
   // Drop rows that net to nothing (fully-returned / zero activity).
