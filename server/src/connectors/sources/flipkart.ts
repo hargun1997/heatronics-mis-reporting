@@ -25,8 +25,8 @@ import type { ConnectorDef, Credentials, FetchResult, TestResult } from '../type
 import { monthBounds } from '../types.js';
 import { connectorProvenance, type ConnectorSource, type SkuRow } from '../schema.js';
 import type { DailyFact, FactResult } from '../facts.js';
-import { opsFlipkartOrders } from './opsFlipkart.js';
-import { flipkartOrderFacts } from '../slots/map/flipkart.js';
+import { opsFlipkartAds, opsFlipkartOrders } from './opsFlipkart.js';
+import { flipkartAdsFacts, flipkartOrderFacts } from '../slots/map/flipkart.js';
 
 const HOST = 'api.flipkart.net';
 const BASE = `https://${HOST}`;
@@ -264,10 +264,22 @@ const flipkart: ConnectorDef = {
     try {
       const ops = await opsFlipkartOrders(fromISO, toISO);
       const out = flipkartOrderFacts(ops.lines, fromISO, toISO);
+      // Flipkart Ads per seller SKU (source 'flipkartads') ride the live facts too (2 Dec 2026): before, they reached the MIS
+      // only from a SAVED month-end pull, so SKU × channel showed no Flipkart ads. A saved pull / upload for a month still wins.
+      let ads: DailyFact[] = [];
+      const adsTrace: string[] = [];
+      try {
+        const a = await opsFlipkartAds(fromISO, toISO);
+        const pulled = flipkartAdsFacts(a.product, a.campaign, fromISO, toISO);
+        ads = pulled.facts ?? [];
+        adsTrace.push(...pulled.trace);
+      } catch (e) {
+        adsTrace.push(`Flipkart Ads not read from Ops (${e instanceof Error ? e.message : String(e)})`);
+      }
       return {
-        facts: out.facts,
+        facts: [...out.facts, ...ads],
         warnings: [],
-        trace: [`Flipkart orders from Ops' stored copy (BigQuery, read only; Ops loaded them ${ops.loadedAt ?? 'at an unknown time'})`, ...out.trace],
+        trace: [`Flipkart orders from Ops' stored copy (BigQuery, read only; Ops loaded them ${ops.loadedAt ?? 'at an unknown time'})`, ...out.trace, ...adsTrace],
       };
     } catch (e) {
       opsWhy = e instanceof Error ? e.message : String(e);
