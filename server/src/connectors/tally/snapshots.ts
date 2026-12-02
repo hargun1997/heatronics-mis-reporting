@@ -14,8 +14,9 @@
 import type { Credentials } from '../types.js';
 import { readJson, writeJson } from '../../ingest/objectStore.js';
 import { companyListEnvelope, decode, post } from '../sources/tally.js';
-import { parsePnlXml, pnlEnvelope, type TallyPnlMonth } from './pnl.js';
-import { fyMonthsTo, pullBooksSweep, readSweep, sweepInProgress, type BooksSweep } from './bookStore.js';
+import { parsePnlXml, pnlEnvelope, splitChannelLedgers, type TallyPnlMonth } from './pnl.js';
+import { channelOfLedger } from './ceoSummaryV2.js';
+import { fyMonthsTo, pullBooksSweep, readMasters, readSweep, readVouchers, sweepInProgress, type BooksSweep } from './bookStore.js';
 import { parseTbXml, TB_BASIS, tbEnvelope, type TallyTbMonth } from './tb.js';
 
 export interface TallySnapshot extends TallyPnlMonth { asOf: string }
@@ -101,6 +102,17 @@ async function pullTb(creds: Credentials, period: string, state: TallyState, kee
   state.tbMonths = { ...(state.tbMonths ?? {}), [period]: state.lastTryAt! };
 }
 
+/** Flipkart (or another channel) booked inside another channel's sales sub-group: split it out from the stored Day Books. */
+export async function withChannelSplit(month: TallyPnlMonth): Promise<TallyPnlMonth> {
+  try {
+    const [books, masters] = await Promise.all([readVouchers([month.period]), readMasters()]);
+    if (!books.vouchers.length || !masters?.ledgers?.length) return month;
+    return splitChannelLedgers(month, books.vouchers, masters.ledgers, (n) => channelOfLedger(n));
+  } catch {
+    return month; // no books / masters: the copy stays as Tally printed it
+  }
+}
+
 /**
  * One month: the P&L copy, then its Trial Balance (closing stock comes from the P&L copy, so they are taken together).
  * A Tally error on the P&L request is thrown (Tally closed mid-run); an empty P&L answer keeps the old copy and still
@@ -108,7 +120,7 @@ async function pullTb(creds: Credentials, period: string, state: TallyState, kee
  */
 async function pullMonth(creds: Credentials, period: string, state: TallyState, keepRaw: boolean): Promise<{ pnl: boolean; tbError: string | null }> {
   const xml = await post(creds, pnlEnvelope(period, creds.company), 60_000);
-  const month = parsePnlXml(xml, period);
+  const month = await withChannelSplit(parsePnlXml(xml, period));
   if (keepRaw) await writeJson('tally/raw-last', { period, at: state.lastTryAt, xml: xml.slice(0, 400_000) });
   const pnl = keepCopy(month.ledgerRows.length); // empty answer: keep the stored copy; not a success
   if (pnl) {

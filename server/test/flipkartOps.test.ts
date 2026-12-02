@@ -135,7 +135,8 @@ test('live Flipkart ad facts (source flipkartads) put ad spend on the Flipkart p
   const deck = buildLiveDeck([], facts as never);
   const knee = deck.skuCells.filter((c) => c.m === '2026-11' && c.ch === 'Flipkart' && /knee/i.test(c.p));
   assert.ok(knee.length > 0, 'a Flipkart Knee cell');
-  assert.equal(Math.round(knee.reduce((t, c) => t + (c.ad ?? 0), 0)), 175, 'the product report spend sits on the Knee cell');
+  // Product spend 175 on Knee + the campaign spend with no product (506), spread on the Flipkart cells by revenue (QA 2 Dec 2026).
+  assert.equal(Math.round(knee.reduce((t, c) => t + (c.ad ?? 0), 0)), 175 + 506, 'the product report spend + the campaign spend sit on the only Flipkart cell');
   const nov = deck.months.find((m) => m.key === '2026-11')!;
   assert.ok((nov.marketingByPlatform?.['Flipkart Ads'] ?? 0) >= 681, 'Flipkart Ads = product + campaign spend');
 });

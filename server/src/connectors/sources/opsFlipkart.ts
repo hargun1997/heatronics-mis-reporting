@@ -26,12 +26,12 @@ export async function opsFlipkartOrders(from: string, to: string): Promise<{ lin
        GROUP BY 1, 2, 3, 4, 5`,
       { from, to },
     ),
-    opsQuery(`SELECT CAST(MAX(loaded_at) AS STRING) AS at FROM fk_order_items`),
+    opsQuery(`SELECT CAST(MAX(loaded_at) AS STRING) AS loaded FROM fk_order_items`),
   ]);
   return {
     lines: rows.map((r) => ({ date: String(r.d ?? ''), sku: r.sku ? String(r.sku) : null, quantity: Math.max(0, n(r.q)), status: String(r.st ?? ''), price: n(r.p),
       cancelled: String(r.cx) === 'true', lines: Math.max(1, n(r.k)) })),
-    loadedAt: meta[0]?.at ? String(meta[0].at) : null,
+    loadedAt: meta[0]?.loaded ? String(meta[0].loaded) : null,
   };
 }
 

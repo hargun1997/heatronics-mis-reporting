@@ -143,3 +143,55 @@ export function parsePnlXml(xml: string, periodKey: string): TallyPnlMonth {
   else if (!groups) warnings.push('No P&L group totals in the answer — Nett Profit could not be worked out.');
   return { period: periodKey, periodLabel: periodLabel(periodKey), ledgerRows, nettProfit: groups ? r2(net) : null, warnings };
 }
+
+// ---- Channel ledgers inside another channel's sub-group ------------------------------------------------------------
+// Tally's P&L shows a sales sub-group as ONE line (its ledgers are not listed). Heatronics books Flipkart on the ledger
+// "GST Sales (Flipkart)" inside the sub-group "Ecommerce Sales", so the copy read Flipkart's sales as Amazon (Oct 2026:
+// ₹62,165 inside Ecommerce Sales ₹6,25,090; QA 2 Dec 2026). The stored Day Books hold every voucher line: a ledger whose
+// name says another channel than its sub-group moves out of that line into the channel's own line. Total sales stay the
+// same; nothing moves when the books for the month are not stored or the amount does not fit inside the line.
+
+/** The P&L line name each channel's sales go to (names the ledger maps, client and server, already know). */
+export const CHANNEL_LINE: Record<string, string> = { Flipkart: 'Flipkart Sales', Blinkit: 'Blinkit Sales', D2C: 'D2C Sales', Export: 'Export Sales' };
+
+export interface SplitLedger { name: string; group: string }
+export interface SplitVoucher { date: string; cancelled?: boolean; optional?: boolean; lines: { ledger: string; amount: number }[] }
+
+export function splitChannelLedgers(
+  month: TallyPnlMonth,
+  vouchers: SplitVoucher[],
+  ledgers: SplitLedger[],
+  channelOf: (name: string) => string | null,
+): TallyPnlMonth {
+  const rows = month.ledgerRows.map((r) => ({ ...r }));
+  const key = (s: string) => s.trim().toLowerCase();
+  const rowOf = new Map(rows.map((r) => [key(r.name), r]));
+  const moves: { ledger: string; group: string; line: string; amount: number }[] = [];
+  for (const l of ledgers) {
+    const g = rowOf.get(key(l.group ?? ''));
+    if (!g || rowOf.has(key(l.name))) continue;
+    const chL = channelOf(l.name), chG = channelOf(l.group);
+    const line = chL ? CHANNEL_LINE[chL] : undefined;
+    if (!chL || !chG || chL === chG || !line) continue;
+    let cr = 0;
+    for (const v of vouchers) {
+      if (v.cancelled || v.optional || !v.date.startsWith(month.period)) continue;
+      for (const x of v.lines) if (key(x.ledger) === key(l.name)) cr -= x.amount; // Cr negative in the books → sale positive
+    }
+    cr = r2(cr);
+    if (Math.abs(cr) < 0.5 || Math.sign(cr) !== Math.sign(g.amount) || Math.abs(cr) > Math.abs(g.amount) + 1) continue;
+    g.amount = r2(g.amount - cr);
+    moves.push({ ledger: l.name, group: l.group, line, amount: cr });
+  }
+  if (!moves.length) return month;
+  for (const m of moves) {
+    const t = rows.find((r) => key(r.name) === key(m.line));
+    if (t) t.amount = r2(t.amount + m.amount);
+    else rows.push({ name: m.line, depth: 1, amount: m.amount, confidence: 1 });
+  }
+  return {
+    ...month,
+    ledgerRows: rows,
+    warnings: [...month.warnings, ...moves.map((m) => `"${m.ledger}" (₹${Math.round(m.amount).toLocaleString('en-IN')}) moved out of "${m.group}" to "${m.line}" (from the stored Day Books).`)],
+  };
+}
