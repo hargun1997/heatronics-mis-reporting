@@ -140,6 +140,13 @@ SSRF (`connectors/safeUrl.ts`): the Tally host may not be internal (metadata ser
   on S&M). Fix item `unbooked:<month>:<channel>` (client `issues/inbox.ts`): a finished month where a channel's orders are ≥ ₹10,000 ex-GST and
   Tally has ₹0 on its sales ledger (under the 5 % share that blocks the close), only from the first month that channel had sales on its own
   ledger. `opsQuery` refuses an answer that comes in more than one page (callers group in SQL).
+  **QA 2 Dec 2026 (test `server/test/flipkartQa.test.ts`):** (1) never use a BigQuery reserved word as an alias (`AS at` made
+  every Ops Flipkart order read fail, so live facts fell back to the Seller API and the settlement slot pull failed; the test scans
+  `sources/ops*.ts`). (2) Flipkart Ads on a product with no sales that month = a ₹0-revenue cell carrying the spend; campaign spend
+  with no product is spread on the Flipkart cells by revenue; ad facts resolve with the same overrides as `computeSku`. (3) Tally's
+  P&L prints a sales sub-group as one line: `pnl.ts splitChannelLedgers` (called by the poll, `snapshots.ts withChannelSplit`) moves
+  a ledger named for another channel ("GST Sales (Flipkart)" inside "Ecommerce Sales") to that channel's line ("Flipkart Sales")
+  from the stored Day Books; totals unchanged. (4) Flipkart SKU "Grey Single Digital" → FG-0012.
 - **One SKU × channel basis (1 Dec 2026 audit; test `server/test/skuChannelAudit.test.ts`):** the matrix, the SKU × Channel and Channel × SKU
   slices, the SKU P&L and the "SKU Cells" Excel sheet all read the SAME footed cells (`footCellsToChannels`): a channel's slice = its Channel
   P&L to CM2, a product's slice = its matrix row, the slice pickers (`sliceOptions` on footed cells) offer channels with booked sales but no SKU

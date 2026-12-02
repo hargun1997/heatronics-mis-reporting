@@ -398,15 +398,25 @@ function buildMonth(periodKey: string, reports: ExtractedReport[], monthFacts: D
   // lumped ad, so Flipkart ad spend is simply added.
   const hasAmazonAds = allFacts.some((f) => f.source === 'amazonads');
   const adByFg = new Map<string, number>(); // `${fgId}|${channel}`
+  const adProduct = new Map<string, string>(); // `${fgId}|${channel}` → deck name (for a product with ads and no sales)
+  // Flipkart Ads spend with no product (campaign spend on days no product report covers): spread on the channel's cells below.
+  const fkNoSkuAd = new Map<SalesChannel, number>();
+  // Same overrides as computeSku, so an ad lands on the same FG as the product's sales (QA 2 Dec 2026).
+  const adOverrides = { ...activeProductMap().sku, ...(session.skuOverrides ?? {}) };
   for (const f of allFacts) {
     const platform: Platform | null =
       f.source === 'amazonads' ? 'amazon' : f.source === 'flipkartads' ? 'flipkart' : null;
-    if (!platform || !f.sku || !f.spend) continue;
-    const hit = lookupSku(platform, f.sku);
+    if (!platform || !f.spend) continue;
     const ch = toSalesChannel(f.channel);
+    if (!f.sku) {
+      if (platform === 'flipkart' && ch) fkNoSkuAd.set(ch, r2((fkNoSkuAd.get(ch) ?? 0) + f.spend));
+      continue;
+    }
+    const hit = lookupSku(platform, f.sku, adOverrides, undefined, session.costBasis ?? null);
     if (!hit || !ch) continue;
     const key = `${hit.fgId}|${ch}`;
     adByFg.set(key, r2((adByFg.get(key) ?? 0) + (f.spend ?? 0)));
+    adProduct.set(key, hit.product.deckName);
   }
 
   // D2C ad spend (Meta + Google, channel D2C). Product-id rows give measured
@@ -458,6 +468,26 @@ function buildMonth(periodKey: string, reports: ExtractedReport[], monthFacts: D
       ...(a.cogs === null && a.deckName !== 'Accessory (excl)' ? { noCost: true } : a.costEstimated ? { costEst: true } : {}),
     };
   });
+
+  // A product with marketplace ad spend and no sales this month (e.g. Flipkart ads on hCore Rest in a week it sold
+  // nothing) gets its own ₹0-revenue cell carrying the spend: before, the spend was on no cell (QA 2 Dec 2026).
+  const withCell = new Set(sku.aggregates.map((a) => `${a.fgId}|${a.channel}`));
+  for (const [key, ad] of adByFg) {
+    if (withCell.has(key) || !(ad > 0)) continue;
+    const [, ch] = key.split('|') as [string, SalesChannel];
+    skuCells.push({ m: periodKey, ch, p: adProduct.get(key) ?? key.split('|')[0], rev: 0, cogs: 0, oth: 0, con: r2(-ad), u: 0, ad });
+  }
+  // Flipkart campaign spend with no product: spread on that channel's product cells by revenue (as the Meta residual).
+  for (const [ch, pool] of fkNoSkuAd) {
+    const cells = skuCells.filter((c) => c.ch === ch && c.rev > 0);
+    const totalRev = cells.reduce((s, c) => s + c.rev, 0);
+    if (pool <= 0 || totalRev <= 0) continue;
+    for (const c of cells) {
+      const part = r2(pool * (c.rev / totalRev));
+      c.ad = r2((c.ad ?? 0) + part);
+      c.con = r2(c.con - part);
+    }
+  }
 
   // Sales no product map knows: one "Not mapped" cell per channel, never dropped from the SKU views (R6 A6-1/3).
   skuCells.push(...notMappedCells(sku.unmapped, periodKey, (pl) => CHANNEL_BY_PLATFORM[pl as keyof typeof CHANNEL_BY_PLATFORM]));
