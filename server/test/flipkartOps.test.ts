@@ -124,3 +124,18 @@ test('before a channel has its own Tally sales ledger, no "sold but not in Tally
   };
   assert.equal(deckItems({ completeness, productGaps: [] } as never).filter((i) => i.id.startsWith('unbooked:')).length, 0);
 });
+
+test('live Flipkart ad facts (source flipkartads) put ad spend on the Flipkart product cell in the deck (SKU × channel)', async () => {
+  const { buildLiveDeck } = await import('../../client/src/data/misDeck/liveDeck.ts');
+  const facts = [
+    { source: 'flipkart', channel: 'Flipkart', date: '2026-11-25', sku: 'hcore_Knee', skuKind: 'sku' as const, revenue: 3256, gmv: 3256, units: 2, orders: 2, fees: 430 },
+    { source: 'flipkartads', channel: 'Flipkart', date: '2026-11-25', sku: 'hcore_Knee', skuName: 'Knee', skuKind: 'sku' as const, revenue: 0, units: 0, orders: 0, fees: 0, spend: 175 },
+    { source: 'flipkartads', channel: 'Flipkart', date: '2026-11-30', revenue: 0, units: 0, orders: 0, fees: 0, spend: 506 },
+  ];
+  const deck = buildLiveDeck([], facts as never);
+  const knee = deck.skuCells.filter((c) => c.m === '2026-11' && c.ch === 'Flipkart' && /knee/i.test(c.p));
+  assert.ok(knee.length > 0, 'a Flipkart Knee cell');
+  assert.equal(Math.round(knee.reduce((t, c) => t + (c.ad ?? 0), 0)), 175, 'the product report spend sits on the Knee cell');
+  const nov = deck.months.find((m) => m.key === '2026-11')!;
+  assert.ok((nov.marketingByPlatform?.['Flipkart Ads'] ?? 0) >= 681, 'Flipkart Ads = product + campaign spend');
+});

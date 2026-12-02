@@ -132,7 +132,9 @@ SSRF (`connectors/safeUrl.ts`): the Tally host may not be internal (metadata ser
   sale + ₹300 reverse shipping a return, RTO* = no sale and no fee, RETURN_REQUESTED stays a sale, revenue = gmv = customer paid incl. GST, fees ESTIMATED from the Seller Hub rate card `FK_RATE` (= Ops `lib/pnl/rules.ts`:
   commission 0 % to ₹1,000 an item, 12 % before 14 Nov 2026 then 1 %; fixed fee by slab; fees before GST). Oct 2026 check: estimate ₹7,498 vs
   Earnings Summary ₹7,571 commission + fixed fee. Ads: product rows per SKU spread one fact a day, campaign spend only on days no product report
-  covers (facts with no SKU). `sources/flipkart.ts fetchFacts` tries Ops first, the Seller API is the fallback. `flipkart` is in
+  covers (facts with no SKU). `sources/flipkart.ts fetchFacts` tries Ops first, the Seller API is the fallback; the Ops path also returns
+  the Flipkart Ads facts (source `flipkartads`, 2 Dec 2026), so SKU × channel gets Flipkart ad spend per product without a saved pull (a saved pull /
+  upload for the month still wins). The Mac Chrome task posts last week's spend per seller SKU (Ads → campaign → ad group → Listings) to `fk_ads_product`. `flipkart` is in
   `GST_INCLUSIVE_UNSPLIT` (client gstBasis.ts + server ceoSummaryLoad.ts) and the settlement upload sets `gmv`, so Flipkart ex-GST is estimated (5 %)
   and its order total is shown, not judged, in the tie. Marketing by platform: "Flipkart Ads" = max(ads reports, Tally ledgers named for Flipkart
   on S&M). Fix item `unbooked:<month>:<channel>` (client `issues/inbox.ts`): a finished month where a channel's orders are ≥ ₹10,000 ex-GST and
