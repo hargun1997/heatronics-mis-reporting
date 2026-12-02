@@ -138,9 +138,13 @@ SSRF (`connectors/safeUrl.ts`): the Tally host may not be internal (metadata ser
   on S&M). Fix item `unbooked:<month>:<channel>` (client `issues/inbox.ts`): a finished month where a channel's orders are ≥ ₹10,000 ex-GST and
   Tally has ₹0 on its sales ledger (under the 5 % share that blocks the close), only from the first month that channel had sales on its own
   ledger. `opsQuery` refuses an answer that comes in more than one page (callers group in SQL).
-- **SKU Cells Excel sheet (1 Dec 2026):** the same footed cells as the SKU × channel matrix sheet (`footCellsToChannels`), so per month ×
-  channel they add up to the Channel P&L to CM2; rows of months that are not footed carry their own factory figure. The on-screen SKU P&L and
-  slices keep raw cells plus their "Recon to Tally" column (footed cells there would split BOM cost vs factory differently from Tally).
+- **One SKU × channel basis (1 Dec 2026 audit; test `server/test/skuChannelAudit.test.ts`):** the matrix, the SKU × Channel and Channel × SKU
+  slices, the SKU P&L and the "SKU Cells" Excel sheet all read the SAME footed cells (`footCellsToChannels`): a channel's slice = its Channel
+  P&L to CM2, a product's slice = its matrix row, the slice pickers (`sliceOptions` on footed cells) offer channels with booked sales but no SKU
+  data and the "Not mapped (books vs SKU data)" row. In a whole-company slice of footed cells (`slicePnl`) the Tally total splits COGM like the
+  cells (BOM material vs the rest), so "Recon → Tally" stays about 0. Top-line months (not costed to CM2) are footed on revenue only
+  (`footChannelRevenue`), so a quarter's Revenue matches the books. Units are never footed. Only the Channels tab's Bottom-up view keeps raw
+  connector cells plus its Recon column.
 - **Ledger groups (1 Dec 2026, `pickNodes`):** a group skipped because some children map to other lines gives its line to the children that
   have none, so a new sibling ledger (e.g. a new Flipkart fee next to "Flipkart Ad Services Fee") never drops out of the cascade.
 - API versions: `GOOGLE_ADS_API_VERSION` (default v25), `META_GRAPH_VERSION` (default v25.0), same env names as Ops.

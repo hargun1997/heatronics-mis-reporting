@@ -523,6 +523,8 @@ export function slicePnl(
   columnBy: SliceColumnBy,
   filter?: SliceFilter,
 ): SlicePnl {
+  // Footed cells (channelFoot.ts) carry BOM material in `cogs` and the rest of COGM in `fac`: the Tally total then splits
+  // COGM the same way, so "Recon → Tally" shows only what the products truly miss (not BOM + / factory − that cancel).
   const sel = foldCells(cells, periodKeys).filter(
     (c) => (!filter?.channel || c.ch === filter.channel) && (!filter?.product || c.p === filter.product),
   );
@@ -605,7 +607,8 @@ export function slicePnl(
   }
 
   // Whole-company slice: tie to Tally. Total is Tally's own cascade; recon plugs.
-  const tallyFactory = r2(period.factory);
+  const footed = sel.length > 0 && sel.every((c) => c.footed || c.rev === 0);
+  const tallyFactory = footed ? r2(period.cogm - sumCols.cogs) : r2(period.factory);
   const tally: PnlColumn = {
     key: '__tally', label: 'Total', kind: 'total',
     rev: period.netRevenue, cogs: r2(period.cogm - tallyFactory), factory: tallyFactory, cogm: period.cogm, gm: period.grossMargin,

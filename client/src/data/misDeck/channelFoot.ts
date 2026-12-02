@@ -74,6 +74,20 @@ export function footChannelCells(cells: SkuCell[], t: ChannelTarget, month: stri
   });
 }
 
+/** Revenue-only footing (top-line months): same revenue rule as footChannelCells, costs left as they are (con moves with rev). */
+export function footChannelRevenue(cells: SkuCell[], revenue: number, month: string, ch: SalesChannel): SkuCell[] {
+  if (!cells.length && Math.abs(revenue) < 0.5) return [];
+  const cellRev = sum(cells.map((c) => c.rev));
+  const residual = revenue - cellRev;
+  if (residual < -0.5 && cellRev > 0 && revenue > 0) {
+    const k = revenue / cellRev;
+    return cells.map((c) => { const rev = r2(c.rev * k); return { ...c, rev, con: r2(c.con + rev - c.rev) }; });
+  }
+  const out = cells.map((c) => ({ ...c }));
+  if (Math.abs(residual) > 0.5) out.push({ m: month, ch, p: NOT_MAPPED, rev: r2(residual), cogs: 0, oth: 0, con: r2(residual), u: 0, ad: 0, noCost: true });
+  return out;
+}
+
 /** Footed cells for the given months (others returned unchanged). `months` = single-month aggregates on the view's basis. */
 export function footCellsToChannels(cells: SkuCell[], months: PeriodAgg[], completeness: Record<string, PeriodCompleteness>): SkuCell[] {
   const byMonth = new Map<string, SkuCell[]>();
@@ -81,7 +95,10 @@ export function footCellsToChannels(cells: SkuCell[], months: PeriodAgg[], compl
   const done = new Set<string>();
   const out: SkuCell[] = [];
   for (const p of months) {
-    if (p.members.length !== 1 || !isReal(p.level, 'cm2')) continue;
+    if (p.members.length !== 1) continue;
+    // A month not costed to CM2 (top line only) is footed on revenue alone (1 Dec 2026 audit): its costs are not real yet,
+    // but the matrix's Revenue must still equal the Channel P&L inside a quarter / year that mixes it with costed months.
+    const revenueOnly = !isReal(p.level, 'cm2');
     const key = p.members[0];
     const mine = byMonth.get(key) ?? [];
     const rows = anchoredChannelPnl(p, mine, completeness);
@@ -92,7 +109,7 @@ export function footCellsToChannels(cells: SkuCell[], months: PeriodAgg[], compl
       const r = rows.find((x) => x.channel === ch);
       const own = mine.filter((c) => c.ch === ch);
       if (!r) { out.push(...own); continue; }
-      out.push(...footChannelCells(own, r, key, ch));
+      out.push(...(revenueOnly ? footChannelRevenue(own, r.revenue, key, ch) : footChannelCells(own, r, key, ch)));
     }
   }
   for (const c of cells) if (!done.has(c.m)) out.push(c);
