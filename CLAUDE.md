@@ -893,6 +893,18 @@ Delhivery = "Warranty Shipping - DelhiveryOne"; Shiprocket = "Freight Charges (S
 Fee lines: the reader returns `items` (fee lines before tax) and `learnForBill` returns `expenseLedgers`; `splitItems` puts each line on the
 party's past ledger with most words in common (one Dr line per ledger), a line with no match goes on the main ledger + an issue; lines that do
 not add up to the taxable value = one line. Read cache version 3.
+**November end-to-end run (4 Dec 2026; the accountant's import showed an Amazon fee bill as "Sales Amazon HARYANA"):** cause = `learnForBill`
+counted every voucher with the supplier's GSTIN, and the plugin's marketplace SALES vouchers carry Amazon's GSTIN. Now: only bill types
+(`isBillType`: Purchase… / Debit Note / Journal; the voucher type from Purchase… / Debit Note only); the party = the one the books used for
+that GSTIN (Amazon's KA GSTIN is also on a debtor ledger); learning by bill series first (`billSeries`: ADS- vs KA- / HR-) with `tdsSeen`
+(Amazon fee bills: no TDS in the books, ADS bills: 194C) and `expenseLedgers` incl. the other ledgers of the same groups; `isTaxLedger` used
+"cess" without a word boundary ("Processig" was dropped). Client: `rightFamily` (a learned or typed Sales / Journal type on a bill = problem,
+never used from learning), `exportable` refuses a wrong family or any ledger to create and puts bills before credit notes; `reverseCharge`
+on the bill → RCM at `head.rcmRate` (Porter's monthly GTA invoice, 5 % IGST: Input Igst RCM / RCM PAYABLE IGST); OIDAR / foreign supplier
+that charged IGST (Shopify, GSTIN "99…") → no RCM, no ITC, GST into the expense, no TDS; `paidByCredit` (Meta "Advertising credit", no
+invoice no.) → Not booked; a supplier that does not fit the head (`supplierFitsHead`: a Shopify bill in the Shopflo folder) never takes the
+head's party or expense; fee-line matching shares 7-letter stems ("Processig"). `pdfText.readableText`: a scrambled text layer (Porter) goes
+as the PDF. Bank vouchers: `bankFamily`; salary: Journal only. Tests "Nov run" in `server/test/expenseVouchers.test.ts`.
 UNVERIFIED: head ledgers marked `confirmed: false` and the TDS rate per head (194C 2 % ads / platforms, 194H Snapmint, 194J Shopflo).
 
 ## Bank vouchers (`/accounts/bank-vouchers`, founder 4 Dec 2026; opens from Expense vouchers, palette-only)

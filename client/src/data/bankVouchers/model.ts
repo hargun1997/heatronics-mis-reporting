@@ -208,6 +208,9 @@ export interface BankVoucher {
   changed: boolean;
 }
 
+/** A bank line is a Payment, Receipt or Contra voucher (a Journal through a bank is allowed); never Sales / Purchase / Note. */
+export const bankFamily = (t: string) => /payment|receipt|contra|journal/i.test(t) && !/sales|purchase|note|memo|stock/i.test(t);
+
 export function buildBankVoucher(s: StmtLine, ctx: BankCtx, choice: Choice = {}, voucherTypes: string[] = []): BankVoucher {
   const sg = suggest(s, ctx);
   const type = choice.type ?? sg.type;
@@ -240,6 +243,7 @@ export function buildBankVoucher(s: StmtLine, ctx: BankCtx, choice: Choice = {},
   const vType = choice.voucherType?.trim() || defType;
   // The tool never makes a voucher type: it must be one the Tally Day Books use.
   if (voucherTypes.length && !voucherTypes.some((t) => t.toLowerCase() === vType.toLowerCase())) issues.push(`The voucher type "${vType}" is not in Tally. Pick a voucher type Tally has.`);
+  if (!bankFamily(vType)) issues.push(`The voucher type "${vType}" is not a Payment, Receipt or Contra type. A bank line must be one of them.`);
   const skipReason = choice.book ? null : sg.skip;
   const status: BankStatus = choice.exportedIn ? 'exported'
     : choice.skipped || skipReason ? 'skip'

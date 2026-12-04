@@ -421,6 +421,7 @@ export function ExpenseVouchersPage() {
     exported: vouchers.filter((v) => v.status === 'exported').length,
   };
   const inFile = exportable(vouchers);
+  const blocked = vouchers.filter((v) => v.status === 'ready' && !inFile.includes(v));
   /** What goes in the next XML: the approved vouchers that are ticked. */
   const picked = inFile.filter((v) => !unpicked.has(v.id));
   const pickedIds = new Set(picked.map((v) => v.id));
@@ -765,6 +766,7 @@ export function ExpenseVouchersPage() {
                         <Button icon={<Download size={16} />} onClick={() => void downloadGuide()} disabled={!picked.length}>Guide only</Button>
                       </div>
                       {n.todo + n.skip + n.exported > 0 && <p className="mt-3 text-xs text-slate-600">Only approved vouchers go in the XML. Out of it: {n.todo} not approved, {n.skip} not booked, {n.exported} in an earlier XML.</p>}
+                      {blocked.length > 0 && <p className="mt-2 text-xs text-amber-800">{blocked.length} approved voucher(s) are not in the XML: {blocked.slice(0, 3).map((v) => v.bill.billNo || v.bill.file).join(', ')}{blocked.length > 3 ? ' …' : ''}. Create the ledgers in Tally first (see "Ledgers to create"), or fix the voucher type.</p>}
                     </Panel>
                     <Panel title="XML files downloaded" count={exportsDone.length}>
                       {exportsDone.length ? (

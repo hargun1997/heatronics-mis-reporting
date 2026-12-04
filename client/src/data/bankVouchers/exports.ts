@@ -7,7 +7,7 @@
 // 2. Check guide (sheets as rows): statement vs Tally by month, the vouchers, what is left out and why.
 // Pure. Tested in server/test/bankVouchers.test.ts.
 import type { BankVoucher, MonthRow, TallyBankLine } from './model';
-import { balancedBank } from './model';
+import { bankFamily, balancedBank } from './model';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 const ymd = (iso: string) => iso.replace(/-/g, '');
@@ -17,7 +17,7 @@ export const TALLY_COMPANY = 'Heatronics Medical Devices Private Limited';
 
 /** Only approved, balanced vouchers on a known ledger go into the file. */
 export function exportableBank(vs: BankVoucher[]): BankVoucher[] {
-  return vs.filter((v) => v.status === 'ready' && balancedBank(v) && /^\d{4}-\d{2}-\d{2}$/.test(v.stmt.date));
+  return vs.filter((v) => v.status === 'ready' && balancedBank(v) && /^\d{4}-\d{2}-\d{2}$/.test(v.stmt.date) && bankFamily(v.voucherType) && !/not in Tally/.test(v.issues.join(' ')));
 }
 
 export function bankVoucherXml(v: BankVoucher): string {
