@@ -956,6 +956,15 @@ ledger). Directors / off-roll staff left out by the leave-out list (default Harg
 Jitin & Co. / Saurabh JVs are NOT in it (own task, by hand). Pure `client/src/data/salaryVouchers/model.ts`; server `routes/salaryVouchers.ts`
 (store `salary-vouchers/<YYYY-MM>`, `salary-vouchers/settings` = ledgers kept for next month on Approve, originals + XML history) + pure
 `services/salaryVouchers.ts salaryLedgerPicks` (ledgers past salary Journals used). Test `server/test/salaryVouchers.test.ts` (synthetic).
+**Like the books (4 Dec 2026, checked on the November sheet):** the books book salary as ONE Journal per employee ("Journal - Manf.
+Salary"; office staff once "Jounral - Office Salary", typo matched): Dr Manufacturing Wages / Salary and Wages, Cr EPF Payable, ESI Payable,
+Late Coming Deduction (MISC), Cr the employee's ledger; an advance is NOT in the Journal (it sits as a Dr on the employee ledger, the payment
+is the net). `salaryLedgerPicks` learns `onePerEmployee` + `patterns` (each employee ledger's last salary Journal: type, expense, PF, ESI,
+late) → `buildSalaryVoucher` with `onePerEmployee` returns `parts` (one Journal each; `lines` = their sum), `salaryXml` writes one VOUCHER
+per part. Reader: two-row headers ("DEDUCTIONS" / "NET" over the column), basic earned = the last Basic column, MISC, EC, PD;
+`pickSalarySheet` reads the "ON ROLL SALARY SHEET" of a workbook (off-roll / contractor sheets are not booked per employee).
+`employeeLedger`: near spellings (doubled vowels, v / w), bracket words ignored, advance ledgers never; two fits = the one with last
+month's Journal, else "Pick one" (`ledgerFor` by hand on the page).
 **Tasks (calendar v5):** `live` panels (`pages/work/VoucherTaskPanels.tsx`): 3rd expense invoices → `expense-vouchers`, weekly bank + 4th
 banks → `bank-vouchers`, 5th salary → `salary-vouchers` (each shows that month's work + opens the tool with `?month=` / `?bank=`); new task
 `cal-m05-statutory-jv` "Employer PF and ESI, and the Jitin and Saurabh JVs" (by hand, after the salary task). `LIVE_KINDS` in workStore.ts.

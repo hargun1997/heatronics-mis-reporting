@@ -3,12 +3,19 @@
 // Tested in server/test/salaryVouchers.test.ts. Route: routes/salaryVouchers.ts.
 import type { TallyMasters, TallyVoucher } from '../connectors/tally/books.js';
 
+/** How one employee's salary was last booked: one Journal per employee (the books' way), its type and ledgers. */
+export interface EmployeePattern { type: string; expense: string; pf?: string; esi?: string; late?: string; date: string }
+
 export interface SalaryLedgerPicks {
   expense?: string; payable?: string; pf?: string; esi?: string; tds?: string; pt?: string; advance?: string; other?: string;
   /** Employee ledgers exist in Tally (payable side of past salary Journals): net pay can go to each employee. */
   perEmployee?: boolean;
   /** Past salary Journals found (count). */
   pastVouchers: number;
+  /** Per employee ledger: how their last salary Journal was booked (when the books book one Journal per employee). */
+  patterns?: Record<string, EmployeePattern>;
+  /** Most past salary Journals carry one employee each: book one Journal per employee. */
+  onePerEmployee?: boolean;
 }
 
 const SALARY = /salar|wages|stipend/i;
@@ -17,7 +24,8 @@ const isExpense = (primary: string) => /expenses|purchase/i.test(primary);
 /** A salary Journal = a Journal / Payroll voucher that debits a salary / wages expense ledger. */
 export function salaryJournals(vouchers: TallyVoucher[], masters: Pick<TallyMasters, 'ledgers'> | null): TallyVoucher[] {
   const primary = new Map((masters?.ledgers ?? []).map((l) => [l.name, l.primary]));
-  return vouchers.filter((v) => !v.cancelled && !v.optional && /journal|payroll/i.test(v.type)
+  // "Jounral - Office Salary" is how the office salary type is spelled in the books: match the typo too.
+  return vouchers.filter((v) => !v.cancelled && !v.optional && /journal|jounral|payroll|salary/i.test(v.type)
     && v.lines.some((l) => l.amount > 0 && SALARY.test(l.ledger) && isExpense(primary.get(l.ledger) ?? 'expenses')));
 }
 
@@ -50,6 +58,21 @@ export function salaryLedgerPicks(vouchers: TallyVoucher[], masters: Pick<TallyM
     if (l.amount < 0 && !/tds|pf|esi|tax|payable|advance|loan/i.test(l.ledger) && !isExpense(primary.get(l.ledger) ?? '')) partyCredits.add(l.ledger);
   }
   picks.perEmployee = partyCredits.size >= 3;
+  // One Journal per employee: the newest salary Journal of each employee ledger gives its type, expense and deduction ledgers.
+  const party = (v: TallyVoucher) => v.lines.filter((l) => l.amount < 0 && !/tds|pf|esi|tax|payable|late|deduct|fine/i.test(l.ledger) && !isExpense(primary.get(l.ledger) ?? ''));
+  const single = past.filter((v) => party(v).length === 1);
+  picks.onePerEmployee = past.length >= 3 && single.length >= past.length * 0.6;
+  const patterns: Record<string, EmployeePattern> = {};
+  for (const v of [...single].sort((a, b) => a.date.localeCompare(b.date))) {
+    const who = party(v)[0].ledger;
+    const exp = v.lines.find((l) => l.amount > 0 && isExpense(primary.get(l.ledger) ?? 'expenses'));
+    if (!exp) continue;
+    const cr = (re: RegExp) => v.lines.find((l) => l.amount < 0 && re.test(l.ledger))?.ledger;
+    patterns[who] = { type: v.type, expense: exp.ledger, pf: cr(/\bpf\b|provident|epf/i), esi: cr(/\besic?\b/i), late: v.lines.find((l) => /late|deduct|fine/i.test(l.ledger))?.ledger, date: v.date };
+  }
+  if (Object.keys(patterns).length) picks.patterns = patterns;
+  const late = pick((n) => /late|deduction|fine/i.test(n) && used.has(n));
+  if (late) picks.other = late;
   for (const k of Object.keys(picks) as (keyof SalaryLedgerPicks)[]) if (picks[k] === undefined) delete picks[k];
   return picks;
 }

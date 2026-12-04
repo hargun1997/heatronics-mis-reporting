@@ -89,3 +89,83 @@ test('calendar v5: the voucher tools sit on their tasks; employer PF / ESI is it
   assert.equal(by.get('cal-m05-salary')?.live, 'salary-vouchers');
   assert.deepEqual(by.get('cal-m05-statutory-jv')?.dependsOn, ['cal-m05-salary']);
 });
+
+// ---- One Journal per employee (as the books do it), two-row headers, near spellings (4 Dec 2026). Synthetic people only.
+test('salary sheet: two-row header (DEDUCTIONS / NET over the column), basic earned over the rate, MISC, EC code, PD days', async () => {
+  const { pickSalarySheet } = await import('../../client/src/data/salaryVouchers/model.ts');
+  assert.equal(pickSalarySheet(['ON ROLL ATTENDANCE', 'OFF ROLL SALARY SHEET', 'EX GRATIA', 'ON ROLL SALARY SHEET']), 3);
+  assert.equal(pickSalarySheet(['Attendance', 'Salary Nov']), 1);
+  const rows = [
+    ['Test Co'], [],
+    ['', '', '', '', '', 'DAYS', '', '', '', '', 'DEDUCTIONS', '', '', '', '', 'NET'],
+    ['S.NO.', 'EC', 'NAME', 'BASIC', 'TOTAL GROSS RATE', 'PD', 'BASIC', 'INC', 'TOTAL GROSS SALARY', 'X', 'EPF', 'ESI', 'MISC', 'ADV', 'TOTAL', 'PAY'],
+    [1, '001', 'ASHA RANI', 15000, 15000, 30, 15000, 1000, 16000, '', 1800, 113, 50, 2000, 3963, 12037],
+    ['', '', 'TOTAL :-', '', '', 30, 15000, 1000, 16000, '', 1800, 113, 50, 2000, 3963, 12037],
+  ];
+  const r = parseSalarySheet(rows, 'x.xlsx');
+  assert.equal(r.rows.length, 1);
+  const e = r.rows[0];
+  assert.deepEqual([e.code, e.days, e.gross, e.basic, e.pf, e.esi, e.other, e.advance, e.net], ['001', 30, 16000, 15000, 1800, 113, 50, 2000, 12037]);
+  assert.equal(r.cols.net, 'PAY');
+});
+
+test('employee ledger: near spellings and bracket words match; two fits are not guessed', () => {
+  const ledgers = ['AAKASH VERMA', 'Bhagvati', 'Tara (Helper)', 'Mira Devi (Packing)', 'Mira Devi (Stores)', 'Advance Against the Salary Gita Sen'];
+  assert.equal(employeeLedger('AKASH VERMA', ledgers), 'AAKASH VERMA');
+  assert.equal(employeeLedger('BHAGWATI', ledgers), 'Bhagvati');
+  assert.equal(employeeLedger('TARA', ledgers), 'Tara (Helper)');
+  const amb: string[] = [];
+  assert.equal(employeeLedger('MIRA DEVI', ledgers, amb), null);
+  assert.equal(amb.length, 2);
+  assert.equal(employeeLedger('GITA', ledgers), null, 'an advance ledger is never the salary ledger');
+  assert.equal(employeeLedger('TARU', ['Tarunesh']), null);
+});
+
+test('one Journal per employee: type and ledgers from each employee\'s last Journal; advance stays on the employee ledger', () => {
+  const emps = parseSalarySheet(SHEET, 's.xlsx').rows.filter((e) => e.code !== 'D1');
+  const ctx = {
+    ledgers: ['Asha Kumari', 'Ravi Verma', 'Factory Wages', 'Office Salary', 'EPF Payable', 'ESI Payable', 'TDS Payable - 192 (Salary)', 'Late Coming Deduction'],
+    types: ['Journal - Factory Salary', 'Journal'],
+    patterns: {
+      'Asha Kumari': { type: 'Journal - Factory Salary', expense: 'Factory Wages', pf: 'EPF Payable', esi: 'ESI Payable', date: '2026-10-31' },
+      'Ravi Verma': { type: 'Journal - Factory Salary', expense: 'Office Salary', pf: 'EPF Payable', date: '2026-10-31' },
+    },
+  };
+  const s = { ...DEFAULT_SETTINGS, onePerEmployee: true, tds: 'TDS Payable - 192 (Salary)' };
+  const v = buildSalaryVoucher(emps, s, ctx);
+  assert.equal(v.parts?.length, 2);
+  const ravi = v.parts!.find((p) => p.ledger === 'Ravi Verma')!;
+  assert.equal(ravi.type, 'Journal - Factory Salary');
+  // Gross 40000 − PF 1800 − TDS 2000 = 36200 to Ravi; the 5000 advance is not in the Journal (paid 31200).
+  assert.deepEqual(ravi.lines.map((l) => [l.side, l.ledger, l.amount]), [['Dr', 'Office Salary', 40000], ['Cr', 'EPF Payable', 1800], ['Cr', 'TDS Payable - 192 (Salary)', 2000], ['Cr', 'Ravi Verma', 36200]]);
+  for (const p of v.parts!) assert.equal(p.lines.filter((l) => l.side === 'Dr').reduce((a, l) => a + l.amount, 0), p.lines.filter((l) => l.side === 'Cr').reduce((a, l) => a + l.amount, 0));
+  assert.equal(v.dr, v.cr);
+  const xml = salaryXml(v, s, '2026-11', 'November 2026');
+  assert.equal((xml.match(/<VOUCHER /g) ?? []).length, 2);
+  assert.match(xml, /<PARTYLEDGERNAME>Ravi Verma<\/PARTYLEDGERNAME>/);
+  assert.match(xml, /Being salary booked for the month of November 2026/);
+});
+
+test('books: "Jounral - Office Salary" counts as a salary Journal; one-per-employee patterns are learned', () => {
+  const masters = { ledgers: [
+    { name: 'Manufacturing Wages', primary: 'Direct Expenses' }, { name: 'Salary and Wages', primary: 'Indirect Expenses' },
+    { name: 'EPF Payable', primary: 'Current Liabilities' }, { name: 'Asha Kumari', primary: 'Current Liabilities' },
+    { name: 'Ravi Verma', primary: 'Current Liabilities' }, { name: 'Mira Das', primary: 'Current Liabilities' },
+    { name: 'Late Coming Deduction', primary: 'Indirect Incomes' },
+  ] } as unknown as Parameters<typeof salaryLedgerPicks>[1];
+  const v = (type: string, who: string, exp: string, extra: { ledger: string; amount: number }[] = []) => ({
+    guid: who + type, date: '2026-10-31', type, number: '1', party: who, reference: '', referenceDate: '', narration: '', partyGstin: '', cancelled: false, optional: false, inventory: [],
+    lines: [{ ledger: exp, amount: 10000 }, ...extra, { ledger: who, amount: -10000 - extra.reduce((a, x) => a + x.amount, 0) }],
+  }) as unknown as TallyVoucher;
+  const picks = salaryLedgerPicks([
+    v('Journal - Manf. Salary', 'Asha Kumari', 'Manufacturing Wages', [{ ledger: 'EPF Payable', amount: -1200 }]),
+    v('Journal - Manf. Salary', 'Mira Das', 'Manufacturing Wages', [{ ledger: 'Late Coming Deduction', amount: -100 }]),
+    v('Jounral - Office Salary', 'Ravi Verma', 'Salary and Wages'),
+  ], masters);
+  assert.equal(picks.pastVouchers, 3);
+  assert.equal(picks.onePerEmployee, true);
+  assert.equal(picks.patterns?.['Ravi Verma']?.type, 'Jounral - Office Salary');
+  assert.equal(picks.patterns?.['Asha Kumari']?.pf, 'EPF Payable');
+  assert.equal(picks.patterns?.['Mira Das']?.late, 'Late Coming Deduction');
+  assert.equal(picks.other, 'Late Coming Deduction');
+});
