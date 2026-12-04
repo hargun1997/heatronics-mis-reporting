@@ -120,7 +120,7 @@ export function SalaryVouchersPage() {
     return { ...DEFAULT_SETTINGS, ...fromTally, ...(ctx?.settings ?? {}), ...(monthSettings ?? {}) } as SalarySettings;
   }, [ctx, monthSettings]);
   const withAdv = useMemo(() => applyAdvances(emps, advances), [emps, advances]);
-  const v = useMemo(() => buildSalaryVoucher(withAdv.emps, settings, { ledgers: ctx?.ledgers ?? [] }, leave), [withAdv, settings, ctx, leave]);
+  const v = useMemo(() => buildSalaryVoucher(withAdv.emps, settings, { ledgers: ctx?.ledgers ?? [], types: ctx?.voucherTypes ?? [] }, leave), [withAdv, settings, ctx, leave]);
   const rowsById = useMemo(() => new Map(v.rows.map((r) => [r.id, r])), [v]);
   const balanced = Math.abs(v.dr - v.cr) < 0.01 && v.included.length > 0;
   const label = monthWords(month);
@@ -279,6 +279,10 @@ export function SalaryVouchersPage() {
                 <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-5">
                   <Panel className="lg:col-span-2" title="Ledgers" action={<InfoTip label="Where they come from">From past salary Journals in Tally. Changes are kept for next month when you approve.</InfoTip>}>
                     <div className="grid grid-cols-1 gap-3">
+                      <label className="block"><span className="text-xs text-slate-600">Voucher type (from Tally)</span>
+                        <select className={FIELD} value={settings.voucherType} disabled={!!exportedIn} onChange={(e) => setS({ voucherType: e.target.value })}>
+                          {[...new Set([...(ctx?.voucherTypes ?? []), settings.voucherType])].map((t) => <option key={t} value={t}>{t}{ctx?.voucherTypes?.length && !ctx.voucherTypes.includes(t) ? ' (not in Tally)' : ''}</option>)}
+                        </select></label>
                       {field('expense', 'Salary expense (Dr)')}
                       {depts.length > 1 && <div className="space-y-2 rounded-lg bg-slate-50 p-2">
                         <p className="text-xs text-slate-600">Department ledgers (empty = salary expense above)</p>
@@ -304,6 +308,10 @@ export function SalaryVouchersPage() {
                     <datalist id="sv-ledgers">{(ctx?.ledgers ?? []).map((n) => <option key={n} value={n} />)}</datalist>
                   </Panel>
                   <div className="space-y-4 lg:col-span-3">
+                    {v.toCreate.length > 0 && <Panel title="Ledgers to create in Tally" count={v.toCreate.length}
+                      action={<InfoTip label="Why">The tool never makes a ledger or a voucher type. Create these in TallyPrime, then select Pull Tally now on Tally health. Or pick a ledger Tally has.</InfoTip>}>
+                      <ul className="space-y-1 text-sm">{v.toCreate.map((l) => <li key={l} className="font-medium text-slate-900">{l}</li>)}</ul>
+                    </Panel>}
                     {v.issues.length > 0 && <Panel title="Check these" count={v.issues.length}>
                       <ol className="space-y-2">{v.issues.map((t, i) => <li key={i} className="flex gap-2 text-sm text-slate-800"><StepNo n={i + 1} />{t}</li>)}</ol>
                     </Panel>}

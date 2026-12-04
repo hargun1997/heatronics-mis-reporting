@@ -37,20 +37,24 @@ export interface Head {
   confirmed: boolean;
 }
 
+// Ledgers and voucher type per head = the Accounts Handbook's booking rules (3rd "Book all expense invoices" checklist, handbook c27).
+// They are only a first guess: a name is matched to the Tally masters (`resolveLedger`), and the party's own past vouchers win.
 export const HEADS: Head[] = [
   { id: 'amazon', label: 'Amazon', files: 'Fee and Ads invoices', partyLedger: 'Amazon Expenses (Creditors)', expenseLedger: 'Amazon Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
-  { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Expenses (Creditors)', expenseLedger: 'Flipkart Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: false },
-  { id: 'blinkit', label: 'Blinkit', files: 'Ads and service tax invoices (PDF). Payout Excel files are not bills', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Ads', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: false },
-  { id: 'meta', label: 'Meta ads', files: 'Monthly ad invoices', partyLedger: 'Facebook India Online Services', expenseLedger: 'Facebook Ads', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, confirmed: false },
-  { id: 'google', label: 'Google ads', files: 'Monthly ad invoices', partyLedger: 'Google India Private Limited', expenseLedger: 'Google Ads', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, confirmed: false },
-  { id: 'snapmint', label: 'Snapmint', files: 'Commission invoice', partyLedger: 'Snapmint Collection', expenseLedger: 'Snapmint Charges', settle: 'collection', tds: { section: '194H', rate: 0.02 }, confirmed: true },
-  { id: 'easebuzz', label: 'Easebuzz', files: 'MDR invoice', partyLedger: 'Easebuzz Collection', expenseLedger: 'Payment Gateway Charges', settle: 'collection', confirmed: true },
-  { id: 'shiprocket', label: 'Shiprocket', files: 'Freight invoices', partyLedger: 'ShipRocket Collection A/C', expenseLedger: 'Freight Outward - Shiprocket', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller Account', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'blinkit', label: 'Blinkit', files: 'Ads and service tax invoices (PDF). Payout Excel files are not bills', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Advertising', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'meta', label: 'Meta ads', files: 'Monthly ad invoices', partyLedger: 'Facebook India Online Services Private Limited', expenseLedger: 'Meta Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'google', label: 'Google ads', files: 'Monthly ad invoices', partyLedger: 'Google India Pvt Ltd', expenseLedger: 'Google Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'snapmint', label: 'Snapmint', files: 'Commission invoice', partyLedger: 'Snapmint Collection', expenseLedger: 'BNPL Processing Fee - Snapmint', settle: 'collection', tds: { section: '194H', rate: 0.02 }, confirmed: true },
+  { id: 'easebuzz', label: 'Easebuzz', files: 'MDR invoice', partyLedger: 'Easebuzz Collection A/c', expenseLedger: 'PG Transaction Fee - Easebuzz', settle: 'collection', confirmed: true },
+  { id: 'shiprocket', label: 'Shiprocket', files: 'Freight invoices', partyLedger: 'ShipRocket Collection', expenseLedger: 'Freight Outward - Shiprocket', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'delhivery', label: 'Delhivery', files: 'Freight invoices', partyLedger: 'Delhivery Limited', expenseLedger: 'Freight Outward - Delhivery', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: false },
   { id: 'porter', label: 'Porter', files: 'Trip invoices', partyLedger: 'Porter (SmartShift Logistics)', expenseLedger: 'Freight Outward - Porter/Transport', settle: 'wallet', rcm: true, confirmed: true },
-  { id: 'shopflo', label: 'Shopflo', files: 'Monthly invoice', partyLedger: 'Shopflo', expenseLedger: 'Operations Platform Subscriptions', settle: 'creditor', tds: { section: '194J', rate: 0.02 }, confirmed: false },
+  { id: 'shopflo', label: 'Shopflo', files: 'Monthly invoice', partyLedger: 'SHOPFLO TECHNOLOGIES PVT LTD', expenseLedger: 'Checkout Fee - Shopflo', settle: 'creditor', tds: { section: '194J', rate: 0.02 }, confirmed: true },
   { id: 'other', label: 'Other bills', files: 'Any other expense bill', partyLedger: 'Read from the bill', expenseLedger: 'Picked from past vouchers', settle: 'creditor', confirmed: false },
 ];
+/** The 'Other bills' head has no expense ledger of its own: the party's past vouchers give it, else a person picks it. */
+const PICK_LEDGER = 'Picked from past vouchers';
 export const headById = (id: string) => HEADS.find((h) => h.id === id) ?? HEADS[HEADS.length - 1];
 
 export const SETTLE_WORDS: Record<Settle, string> = {
@@ -158,6 +162,9 @@ export interface Learned {
   tdsLedger?: string;
   booked?: string;
   pastVouchers: number;
+  /** Voucher type this party's past bills / credit notes used in Tally. */
+  voucherType?: string;
+  creditType?: string;
 }
 
 /** Real ledger names from Tally (GET /api/expense-vouchers/context). Without it the generic names are used and flagged. */
@@ -169,7 +176,24 @@ export interface TaxLedgers {
   /** Input GST ledgers of a branch GSTIN, by state in capitals. */
   byState?: Record<string, { igst?: string; cgst?: string; sgst?: string }>;
 }
-export interface Ctx { tax?: TaxLedgers; known?: Set<string> }
+/** `known` = every ledger in the Tally masters (Tally health); `types` = every voucher type the Day Books use. Nothing outside them is made. */
+export interface Ctx { tax?: TaxLedgers; known?: Set<string>; types?: string[] }
+
+const norm = (s: string) => s.toLowerCase().replace(/\ba\s*\/\s*c\b|\(a\/c\)|\bpvt\b\.?|\bprivate\b|\bltd\b\.?|\blimited\b|[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+/** The Tally name for a ledger: exact, else the same name with case / punctuation / "A/c" / "Pvt Ltd" ignored, else null (to create). */
+export function resolveLedger(name: string, known: Set<string> | null | undefined): string | null {
+  if (!known || !known.size) return name;
+  if (known.has(name)) return name;
+  const n = norm(name);
+  if (!n) return null;
+  for (const k of known) if (norm(k) === n) return k;
+  return null;
+}
+/** The Tally voucher type: exact or same name in another case, else null (the tool never makes a new voucher type). */
+export function resolveType(name: string, types: string[] | undefined): string | null {
+  if (!types || !types.length) return name;
+  return types.find((t) => t === name) ?? types.find((t) => t.toLowerCase() === name.toLowerCase()) ?? null;
+}
 
 export type TaxKind = 'igst' | 'cgst-sgst' | 'rcm-igst' | 'rcm-cgst-sgst' | 'none';
 export const TAX_WORDS: Record<TaxKind, string> = {
@@ -255,7 +279,20 @@ export interface Voucher {
   lines: Line[];
   status: VoucherStatus;
   issues: string[];
+  /** Ledgers this voucher needs that the Tally masters do not have. The tool never makes them: a person creates them in Tally. */
+  toCreate: string[];
   narration: string;
+}
+
+/** Every ledger to create, with the vouchers that wait for it (shown in "Ledgers to create"). */
+export function ledgersToCreate(vs: Voucher[]): { ledger: string; kind: Line['kind']; vouchers: Voucher[] }[] {
+  const m = new Map<string, { ledger: string; kind: Line['kind']; vouchers: Voucher[] }>();
+  for (const v of vs) for (const n of v.toCreate) {
+    const row = m.get(n) ?? { ledger: n, kind: v.lines.find((l) => l.ledger === n)?.kind ?? 'expense', vouchers: [] };
+    row.vouchers.push(v);
+    m.set(n, row);
+  }
+  return [...m.values()].sort((a, b) => b.vouchers.length - a.vouchers.length);
 }
 
 const branchSuffix = (gstin: string | null) => {
@@ -339,10 +376,25 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   const credit = isCredit(b);
   if (credit) for (const l of lines) l.side = l.side === 'Dr' ? 'Cr' : 'Dr';
 
+  if (lines.some((l) => l.ledger === PICK_LEDGER)) issues.push('No past voucher of this party. Pick the expense ledger.');
+  // Every ledger is a Tally ledger: a name that matches one (case, punctuation, "A/c") takes the Tally name; else it is listed to create.
+  const toCreate: string[] = [];
   if (known) {
-    const missing = [...new Set(lines.map((l) => l.ledger).filter((n) => !known.has(n)))];
-    for (const n of missing) issues.push(`The ledger "${n}" is not in Tally. Create it in Tally first, or pick another ledger.`);
+    for (const l of lines) {
+      if (l.ledger === PICK_LEDGER) continue;
+      const hit = resolveLedger(l.ledger, known);
+      if (hit) l.ledger = hit; else if (!toCreate.includes(l.ledger)) toCreate.push(l.ledger);
+    }
+    for (const n of toCreate) issues.push(`The ledger "${n}" is not in Tally. Create it in Tally (see "Ledgers to create"), or pick another ledger.`);
   }
+  // Voucher type: what the party used before, else the head's type for the branch, else the home type. Only types Tally has.
+  const suffix = branchSuffix(b.billedToGstin);
+  const base = credit ? 'Debit Note' : 'Purchase-Expense';
+  const wanted = o.voucherType?.trim();
+  const tries = wanted ? [wanted] : [credit ? b.learned?.creditType : b.learned?.voucherType, `${base}${suffix}`, base, credit ? 'Debit Note' : 'Purchase'].filter((x): x is string => !!x);
+  const vType = tries.map((t) => resolveType(t, opts.ctx?.types)).find((t): t is string => !!t) ?? tries[0];
+  if (opts.ctx?.types?.length && !resolveType(vType, opts.ctx.types)) issues.push(`The voucher type "${vType}" is not in Tally. Pick a voucher type Tally has.`);
+  else if (suffix && !vType.toUpperCase().endsWith(suffix)) issues.push(`Tally has no ${base} voucher type for the ${suffix.slice(1)} branch. Check the voucher type.`);
 
   const status: VoucherStatus = b.exportedIn ? 'exported' : opts.duplicateOf ? 'skip'
     : opts.ambiguous || b.confidence < 0.9 ? 'ambiguous' : issues.length ? 'check' : 'review';
@@ -350,12 +402,13 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
     id: b.id,
     bill: b,
     head,
-    voucherType: o.voucherType?.trim() || `${credit ? 'Debit Note' : 'Purchase-Services'}${branchSuffix(b.billedToGstin)}`,
+    voucherType: vType,
     tax,
     tds,
     lines,
     status,
     issues,
+    toCreate,
     narration: o.narration?.trim() || (credit
       ? `${b.supplier} credit note ${b.billNo} dated ${b.date}${b.againstBill ? ` against bill ${b.againstBill}` : ''}. Read from ${b.file}.`
       : `${b.supplier} bill ${b.billNo} dated ${b.date}. ${SETTLE_WORDS[head.settle]}. Read from ${b.file}.`),

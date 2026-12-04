@@ -157,11 +157,14 @@ export const DEFAULT_SETTINGS: SalarySettings = {
   advance: 'Staff Advance', other: 'Other Salary Deductions', leaveOut: ['Hargun', 'Jagjit'],
 };
 
-export interface SalaryCtx { ledgers: string[] }
+/** Tally masters (ledgers) and the voucher types the Day Books use. The tool never makes a ledger or a voucher type. */
+export interface SalaryCtx { ledgers: string[]; types?: string[] }
 export interface Line { side: 'Dr' | 'Cr'; ledger: string; amount: number; what: string }
 export interface RowCheck { id: string; issues: string[]; left: boolean; why?: string }
 export interface SalaryVoucher {
   lines: Line[]; rows: RowCheck[]; issues: string[]; dr: number; cr: number;
+  /** Ledgers the voucher needs that Tally does not have (to create in Tally by hand). */
+  toCreate: string[];
   included: Employee[]; leftOut: Employee[]; totals: Record<'gross' | 'pf' | 'esi' | 'tds' | 'pt' | 'advance' | 'other' | 'net', number>;
 }
 
@@ -239,12 +242,15 @@ export function buildSalaryVoucher(emps: Employee[], s: SalarySettings, ctx: Sal
   const bad = rows.filter((r) => !r.left && r.issues.length).length;
   if (bad) issues.push(`${bad} employee row(s) have a problem.`);
   if (missingOwn.length) issues.push(`No Tally ledger for ${missingOwn.length} employee(s): ${missingOwn.slice(0, 5).join(', ')}${missingOwn.length > 5 ? ' …' : ''}. Create them, or pay to one Salary Payable ledger.`);
+  const toCreate: string[] = [];
   if (ctx.ledgers.length) {
     const known = new Set(ctx.ledgers);
-    const miss = [...new Set(lines.map((l) => l.ledger))].filter((l) => !known.has(l) && !missingOwn.includes(l));
-    for (const l of miss) issues.push(`The ledger "${l}" is not in Tally. Create it in Tally first, or pick another.`);
+    const miss = [...new Set(lines.map((l) => l.ledger))].filter((l) => !known.has(l));
+    toCreate.push(...miss);
+    for (const l of miss.filter((x) => !missingOwn.includes(x))) issues.push(`The ledger "${l}" is not in Tally. Create it in Tally first, or pick another.`);
   }
-  return { lines, rows, issues, dr, cr: crT, included, leftOut, totals };
+  if (ctx.types?.length && !ctx.types.some((t) => t.toLowerCase() === s.voucherType.toLowerCase())) issues.push(`The voucher type "${s.voucherType}" is not in Tally. Pick a voucher type Tally has.`);
+  return { lines, rows, issues, dr, cr: crT, included, leftOut, totals, toCreate };
 }
 
 export const lastDay = (month: string) => {

@@ -20,7 +20,7 @@ import { confirmDialog, toast } from '../../components/ui/feedback';
 import { dayLabel, inrExact, inrShort } from '../../utils/money';
 import { loadXlsx } from '../../utils/xlsxLazy';
 import {
-  balanced, buildVouchers, isCredit, checkSteps, gstOf, HEADS, headSums, ledgerMoves, sampleBills,
+  balanced, buildVouchers, isCredit, ledgersToCreate, checkSteps, gstOf, HEADS, headSums, ledgerMoves, sampleBills,
   mergeOverride, SETTLE_WORDS, stateOf, TAX_WORDS, type Bill, type Ctx, type Head, type OverrideChange, type Voucher, type VoucherStatus,
 } from '../../data/expenseVouchers/model';
 import { checkGuide, exportable, tallyXml } from '../../data/expenseVouchers/exports';
@@ -196,7 +196,11 @@ function ReadingPanel({ files, bills, now: nowMs, onRetry, onOpenHead }: {
 /** Tick what goes in the next XML: all, a whole head, or single vouchers. Only approved vouchers are listed. */
 function PickList({ vouchers, unpicked, setUnpicked }: { vouchers: Voucher[]; unpicked: Set<string>; setUnpicked: (s: Set<string>) => void }) {
   const [open, setOpen] = useState<string | null>(null);
-  const groups = HEADS.map((h) => ({ head: h, list: vouchers.filter((v) => v.head.id === h.id) })).filter((g) => g.list.length);
+  const [by, setBy] = useState<'head' | 'party'>('head');
+  const partyOf = (v: Voucher) => v.lines.find((l) => l.kind === 'party')?.ledger ?? v.bill.supplier;
+  const groups = by === 'head'
+    ? HEADS.map((h) => ({ head: { id: h.id, label: h.label }, list: vouchers.filter((v) => v.head.id === h.id) })).filter((g) => g.list.length)
+    : [...new Set(vouchers.map(partyOf))].sort().map((p) => ({ head: { id: `p:${p}`, label: p }, list: vouchers.filter((v) => partyOf(v) === p) }));
   const toggle = (ids: string[], on: boolean) => { const x = new Set(unpicked); for (const id of ids) { if (on) x.delete(id); else x.add(id); } setUnpicked(x); };
   const sum = (list: Voucher[]) => list.reduce((a, v) => a + (isCredit(v.bill) ? -v.bill.total : v.bill.total), 0);
   if (!vouchers.length) return <p className="text-sm text-slate-600">No approved voucher yet. Approve vouchers in step 2.</p>;
@@ -207,6 +211,7 @@ function PickList({ vouchers, unpicked, setUnpicked }: { vouchers: Voucher[]; un
         <span className="font-medium text-slate-900">{picked} of {vouchers.length} selected</span>
         <Button size="sm" variant="text" onClick={() => setUnpicked(new Set())}>Select all</Button>
         <Button size="sm" variant="text" onClick={() => setUnpicked(new Set(vouchers.map((v) => v.id)))}>Clear</Button>
+        <span className="ml-auto"><SegmentedControl size="sm" aria-label="Group by" value={by} onChange={(x) => { setBy(x); setOpen(null); }} options={[{ id: 'head', label: 'By head' }, { id: 'party', label: 'By party' }]} /></span>
       </div>
       <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200">
         {groups.map(({ head, list }) => {
@@ -350,6 +355,8 @@ export function ExpenseVouchersPage() {
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState<Filter>('todo');
   const [unpicked, setUnpicked] = useState<Set<string>>(new Set());
+  const [view, setView] = useState<'bills' | 'parties'>('bills');
+  const [party, setParty] = useState<string | null>(null);
   const [asCards, setAsCards] = useState(false);
   const [cardLimit, setCardLimit] = useState(12);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -397,7 +404,7 @@ export function ExpenseVouchersPage() {
     return () => clearTimeout(t);
   }, [bills, files, accepted, skipped, loaded, month, sample]);
 
-  const ctx: Ctx | undefined = useMemo(() => (context && !sample ? { tax: context.tax, known: new Set(context.ledgers) } : undefined), [context, sample]);
+  const ctx: Ctx | undefined = useMemo(() => (context && !sample ? { tax: context.tax, known: new Set(context.ledgers), types: context.voucherTypes ?? [] } : undefined), [context, sample]);
   const vouchers = useMemo(() => buildVouchers(bills, new Set(), ctx).map((v): Voucher => {
     if (skipped.has(v.id)) return { ...v, status: 'skip' };
     if (v.status === 'exported') return v;
@@ -590,7 +597,11 @@ export function ExpenseVouchersPage() {
         {label} · {context?.ledgers.length ? `${context.ledgers.length} Tally ledgers` : 'Tally ledgers not read'}{savedAt ? ` · Saved ${timeWords(savedAt)}` : ''}
       </StatusPill>;
 
-  const shown = vouchers.filter((v) => (filter === 'todo' ? v.status === 'check' || v.status === 'review' : v.status === filter));
+  const partyOf = (v: Voucher) => v.lines.find((l) => l.kind === 'party')?.ledger ?? v.bill.supplier;
+  const shown = vouchers.filter((v) => (filter === 'todo' ? v.status === 'check' || v.status === 'review' : v.status === filter) && (!party || partyOf(v) === party));
+  const byParty = [...shown.reduce((m, v) => { const k = partyOf(v); const r = m.get(k) ?? { party: k, list: [] as Voucher[] }; r.list.push(v); return m.set(k, r); }, new Map<string, { party: string; list: Voucher[] }>()).values()]
+    .sort((a, b) => b.list.length - a.list.length);
+  const toCreate = ledgersToCreate(vouchers.filter((v) => v.status !== 'skip' && v.status !== 'exported'));
   const headFiles = openHead ? files.filter((f) => f.headId === openHead) : [];
   const moves = ledgerMoves(picked);
 
@@ -669,6 +680,20 @@ export function ExpenseVouchersPage() {
                 </div>
               )}
 
+              {step === 'check' && toCreate.length > 0 && (
+                <Panel className="mt-4" title="Ledgers to create in Tally" count={toCreate.length}
+                  action={<InfoTip label="Why">The tool never makes a ledger or a voucher type. Create these in TallyPrime, then select Pull Tally now on Tally health. The vouchers then leave Check.</InfoTip>}>
+                  <ul className="divide-y divide-slate-200">
+                    {toCreate.map((t) => (
+                      <li key={t.ledger} className="flex flex-wrap items-center gap-2 py-1.5 text-sm">
+                        <span className="min-w-0 flex-1 font-medium text-slate-900">{t.ledger}</span>
+                        <StatusPill size="sm">{t.kind === 'party' ? 'Party ledger' : t.kind === 'expense' ? 'Expense ledger' : t.kind === 'tds' ? 'TDS ledger' : 'GST ledger'}</StatusPill>
+                        <span className="text-xs text-slate-600">{plural(t.vouchers.length, 'voucher')} wait: {t.vouchers.slice(0, 3).map((v) => v.bill.billNo || v.bill.supplier).join(', ')}{t.vouchers.length > 3 ? ' …' : ''}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              )}
               {step === 'check' && (
                 <Panel className="mt-4" title="Vouchers" count={shown.length} flush
                   action={<span className="flex flex-wrap items-center gap-2">
@@ -679,9 +704,23 @@ export function ExpenseVouchersPage() {
                       { id: 'skip', label: `Not booked ${n.skip}` },
                       { id: 'exported', label: `In XML ${n.exported}` },
                     ]} />
-                    <Button size="sm" variant="text" onClick={() => setAsCards((x) => !x)}>{asCards ? 'Show as table' : 'Show as vouchers'}</Button>
+                    <SegmentedControl size="sm" aria-label="Group" value={view} onChange={(x) => { setView(x); if (x === 'parties') setParty(null); }} options={[
+                      { id: 'bills', label: 'Bills' }, { id: 'parties', label: 'By party' },
+                    ]} />
+                    {party && <Button size="sm" variant="text" onClick={() => setParty(null)}>Party: {party} ×</Button>}
+                    {view === 'bills' && <Button size="sm" variant="text" onClick={() => setAsCards((x) => !x)}>{asCards ? 'Show as table' : 'Show as vouchers'}</Button>}
                   </span>}>
-                  {shown.length && asCards ? (
+                  {view === 'parties' && shown.length ? (
+                    <DataTable label="Vouchers by party" rows={byParty} rowKey={(g) => g.party} onRow={(g) => { setParty(g.party); setView('bills'); }} minWidth={760}
+                      columns={[
+                        { key: 'party', label: 'Party (Tally ledger)', main: true, cell: (g) => <span><span className="block font-medium text-slate-900">{g.party}</span><span className="text-xs text-slate-500">{[...new Set(g.list.map((v) => v.voucherType))].join(', ')}</span></span> },
+                        { key: 'n', label: 'Vouchers', num: true, cell: (g) => g.list.length },
+                        { key: 'taxable', label: 'Taxable (₹)', num: true, cell: (g) => inrExact(g.list.reduce((a, v) => a + (isCredit(v.bill) ? -1 : 1) * v.bill.taxable, 0)) },
+                        { key: 'gst', label: 'GST (₹)', num: true, cell: (g) => inrExact(g.list.reduce((a, v) => a + (isCredit(v.bill) ? -1 : 1) * gstOf(v.bill), 0)) },
+                        { key: 'tds', label: 'TDS (₹)', num: true, wideOnly: true, cell: (g) => inrExact(g.list.reduce((a, v) => a + (v.tds?.amount ?? 0), 0)) },
+                        { key: 'chk', label: 'To check', emph: true, cell: (g) => { const c = g.list.filter((v) => v.status === 'check' || v.status === 'ambiguous').length; return c ? <StatusPill size="sm" toneName="warning" dot>{c}</StatusPill> : <StatusPill size="sm" toneName="positive" dot>0</StatusPill>; } },
+                      ]} />
+                  ) : shown.length && asCards ? (
                     <div className="p-4">
                       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                         {shown.slice(0, cardLimit).map((v) => (

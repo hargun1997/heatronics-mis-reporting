@@ -52,7 +52,7 @@ export function InvoiceXmlPanel() {
   useEffect(() => { loadContext().then(setContext).catch(() => setContext(null)); }, []);
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify({ bills, accepted: [...accepted] })); } catch { /* storage full or off */ } }, [bills, accepted]);
 
-  const ctx: Ctx | undefined = useMemo(() => (context ? { tax: context.tax, known: new Set(context.ledgers) } : undefined), [context]);
+  const ctx: Ctx | undefined = useMemo(() => (context ? { tax: context.tax, known: new Set(context.ledgers), types: context.voucherTypes ?? [] } : undefined), [context]);
   const vouchers = useMemo(() => buildVouchers(bills, new Set(), ctx).map((v): Voucher => (v.status !== 'exported' && accepted.has(v.id) ? { ...v, status: 'ready' } : v)), [bills, accepted, ctx]);
   const inFile = exportable(vouchers);
   const reading = jobs.filter((j) => j.state === 'reading').length;

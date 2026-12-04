@@ -940,3 +940,10 @@ Jitin & Co. / Saurabh JVs are NOT in it (own task, by hand). Pure `client/src/da
 **Tasks (calendar v5):** `live` panels (`pages/work/VoucherTaskPanels.tsx`): 3rd expense invoices → `expense-vouchers`, weekly bank + 4th
 banks → `bank-vouchers`, 5th salary → `salary-vouchers` (each shows that month's work + opens the tool with `?month=` / `?bank=`); new task
 `cal-m05-statutory-jv` "Employer PF and ESI, and the Jitin and Saurabh JVs" (by hand, after the salary task). `LIVE_KINDS` in workStore.ts.
+**Only Tally's own masters (founder, 4 Dec 2026: "you will not create new voucher types or ledgers"):** every voucher tool takes ledgers from
+the Tally masters (Tally health) and voucher types from the stored Day Books (`voucherTypes` = every type used, 12 months; the voucher type is a
+select, never free text). Expense vouchers: voucher type = the party's past type (`Learned.voucherType` / `creditType`) → `Purchase-Expense<-STATE>`
+→ `Purchase-Expense` (credit notes: Debit Note); head ledgers = the Accounts Handbook names (3rd expense task checklist), matched to the masters by
+`resolveLedger` (case, punctuation, "A/c", "Pvt Ltd" ignored); a ledger Tally lacks is never made: `Voucher.toCreate` → "Ledgers to create in
+Tally" panel on Approve (also Salary vouchers `toCreate`); Other bills with no past voucher = "Pick the expense ledger". Approve list + Download
+pick list group "By party". Bank / Salary: a voucher type Tally lacks = Check.

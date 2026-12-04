@@ -18,6 +18,9 @@ export interface Learned {
   /** Tally voucher that already holds this bill number (date + voucher no.). */
   booked?: string;
   pastVouchers: number;
+  /** Voucher type this party's past bills / credit notes used in Tally (most used). */
+  voucherType?: string;
+  creditType?: string;
 }
 
 export interface ReadBill {
@@ -158,6 +161,9 @@ export function learnForBill(b: Pick<ReadBill, 'supplier' | 'supplierGstin' | 'b
   }
   const top = (m: Map<string, number>) => [...m.entries()].sort((a, c) => c[1] - a[1])[0];
   const e = top(exp), t = top(tds);
+  const types = new Map<string, number>(), ctypes = new Map<string, number>();
+  for (const v of mine) { const m = /debit note|credit note/i.test(v.type) ? ctypes : types; m.set(v.type, (m.get(v.type) ?? 0) + 1); }
+  const vt = top(types), ct = top(ctypes);
   const no = b.billNo.trim().toUpperCase();
   const hit = no ? mine.find((v) => v.reference?.trim().toUpperCase() === no) : undefined;
   return {
@@ -165,6 +171,8 @@ export function learnForBill(b: Pick<ReadBill, 'supplier' | 'supplierGstin' | 'b
     ...(e ? { pastLedger: { ledger: e[0], count: e[1] } } : {}),
     ...(t ? { tdsLedger: t[0] } : {}),
     ...(hit ? { booked: `${hit.type} ${hit.number || ''} on ${hit.date}`.replace(/\s+/g, ' ').trim() } : {}),
+    ...(vt ? { voucherType: vt[0] } : {}),
+    ...(ct ? { creditType: ct[0] } : {}),
     pastVouchers: mine.length,
   };
 }
@@ -231,8 +239,9 @@ export function taxLedgers(masters: Pick<TallyMasters, 'ledgers'> | null, vouche
 export const ledgerNames = (masters: Pick<TallyMasters, 'ledgers'> | null) => (masters?.ledgers ?? []).map((l) => l.name);
 
 /** Voucher types for expense bills that the books already use (purchase / journal / debit note), most used first. */
+/** Every voucher type the stored Day Books use (the tool never makes a new one), most used first. */
 export function voucherTypes(vouchers: TallyVoucher[]): string[] {
   const n = new Map<string, number>();
-  for (const v of vouchers) if (!v.cancelled && /purchase|journal|debit note|expense/i.test(v.type)) n.set(v.type, (n.get(v.type) ?? 0) + 1);
-  return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t).slice(0, 40);
+  for (const v of vouchers) if (!v.cancelled && v.type) n.set(v.type, (n.get(v.type) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t).slice(0, 200);
 }
