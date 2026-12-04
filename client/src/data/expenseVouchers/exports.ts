@@ -1,0 +1,90 @@
+// Expense vouchers: the two downloads.
+// 1. Tally XML (Gateway of Tally > Import > Transactions). Dates YYYYMMDD. Dr lines ISDEEMEDPOSITIVE Yes with a negative AMOUNT,
+//    Cr lines No with a positive AMOUNT (Tally's rule, same as data/tally/buildTallyXml.ts). Voucher number left out: Tally numbers
+//    each series. The supplier's bill number goes in REFERENCE (= Supplier Invoice No., what GSTR-2B matches) and in the party's
+//    New Ref bill allocation.
+// 2. Check guide (sheets as rows): what the books must show after the import.
+// Pure. Tested in server/test/expenseVouchers.test.ts.
+import {
+  balanced, checkSteps, crTotal, drTotal, gstOf, headSums, ledgerMoves, TAX_WORDS, type Voucher,
+} from './model';
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+const ymd = (iso: string) => iso.replace(/-/g, '');
+const amt = (n: number) => n.toFixed(2);
+
+export const TALLY_COMPANY = 'Heatronics Medical Devices Private Limited';
+
+/** Only vouchers that are ready (or that the user accepted) and balance go into the file. */
+export function exportable(vs: Voucher[]): Voucher[] {
+  return vs.filter((v) => v.status === 'ready' && balanced(v));
+}
+
+export function voucherXml(v: Voucher): string {
+  const party = v.lines.find((l) => l.kind === 'party');
+  const rows = v.lines.map((l) => {
+    const dr = l.side === 'Dr';
+    const bill = l.kind === 'party'
+      ? `<BILLALLOCATIONS.LIST><NAME>${esc(v.bill.billNo)}</NAME><BILLTYPE>New Ref</BILLTYPE><AMOUNT>${amt(l.amount)}</AMOUNT></BILLALLOCATIONS.LIST>`
+      : '';
+    return `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${esc(l.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${dr ? 'Yes' : 'No'}</ISDEEMEDPOSITIVE>`
+      + `<ISPARTYLEDGER>${l.kind === 'party' ? 'Yes' : 'No'}</ISPARTYLEDGER><AMOUNT>${amt(dr ? -l.amount : l.amount)}</AMOUNT>${bill}</ALLLEDGERENTRIES.LIST>`;
+  }).join('');
+  return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${esc(v.voucherType)}" ACTION="Create" OBJVIEW="Accounting Voucher View">`
+    + `<DATE>${ymd(v.bill.date)}</DATE><EFFECTIVEDATE>${ymd(v.bill.date)}</EFFECTIVEDATE><VOUCHERTYPENAME>${esc(v.voucherType)}</VOUCHERTYPENAME>`
+    + `<REFERENCE>${esc(v.bill.billNo)}</REFERENCE><REFERENCEDATE>${ymd(v.bill.date)}</REFERENCEDATE>`
+    + `<PARTYLEDGERNAME>${esc(party?.ledger ?? '')}</PARTYLEDGERNAME>`
+    + (v.bill.supplierGstin ? `<PARTYGSTIN>${esc(v.bill.supplierGstin)}</PARTYGSTIN>` : '')
+    + `<NARRATION>${esc(v.narration)}</NARRATION><PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>${rows}</VOUCHER></TALLYMESSAGE>`;
+}
+
+export function tallyXml(vs: Voucher[], company = TALLY_COMPANY): string {
+  const body = exportable(vs).map(voucherXml).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA>`
+    + `<REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>${esc(company)}</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC>`
+    + `<REQUESTDATA>\n${body}\n</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>\n`;
+}
+
+type Cell = string | number;
+export interface GuideSheet { name: string; rows: Cell[][] }
+
+/** The check guide workbook: Steps · Ledger totals · By head · Bills · Not in the file. */
+export function checkGuide(vs: Voucher[], monthLabel: string): GuideSheet[] {
+  const inFile = exportable(vs);
+  const left = vs.filter((v) => !inFile.includes(v));
+  const steps: Cell[][] = [
+    ['Check guide: expense vouchers for ' + monthLabel],
+    [`${inFile.length} vouchers in the XML file. ${left.length} bills are not in the file (see the last sheet).`],
+    [],
+    ['Step', 'Do this', 'Done (tick)'],
+    ...checkSteps(inFile, monthLabel).map((s, i) => [i + 1, s, '']),
+  ];
+  const moves = ledgerMoves(inFile);
+  const ledgers: Cell[][] = [
+    ['Ledger', 'Kind', 'Debit (₹)', 'Credit (₹)', 'Vouchers', 'Tally shows (₹)', 'Difference (₹)'],
+    ...moves.map((m) => [m.ledger, m.kind, m.dr, m.cr, m.vouchers, '', '']),
+    ['Total', '', moves.reduce((a, m) => a + m.dr, 0), moves.reduce((a, m) => a + m.cr, 0), '', '', ''],
+  ];
+  const heads: Cell[][] = [
+    ['Head', 'Bills', 'Taxable (₹)', 'GST (₹)', 'TDS (₹)', 'Bill total (₹)'],
+    ...headSums(inFile).map((s) => [s.head.label, s.bills, s.taxable, s.gst, s.tds, s.total]),
+  ];
+  const bills: Cell[][] = [
+    ['Head', 'Supplier', 'Supplier GSTIN', 'Bill no.', 'Date', 'Voucher type', 'Tax', 'Taxable (₹)', 'GST (₹)', 'TDS (₹)', 'Debit (₹)', 'Credit (₹)', 'File', 'Booked (tick)'],
+    ...inFile.map((v) => [
+      v.head.label, v.bill.supplier, v.bill.supplierGstin ?? '', v.bill.billNo, v.bill.date, v.voucherType, TAX_WORDS[v.tax.kind],
+      v.bill.taxable, gstOf(v.bill), v.tds?.amount ?? 0, drTotal(v), crTotal(v), v.bill.file, '',
+    ]),
+  ];
+  const notIn: Cell[][] = [
+    ['Head', 'Supplier', 'Bill no.', 'File', 'Why not in the file'],
+    ...left.map((v) => [v.head.label, v.bill.supplier, v.bill.billNo, v.bill.file, v.issues.join(' ') || 'Not balanced']),
+  ];
+  return [
+    { name: 'Steps', rows: steps },
+    { name: 'Ledger totals', rows: ledgers },
+    { name: 'By head', rows: heads },
+    { name: 'Bills', rows: bills },
+    { name: 'Not in the file', rows: notIn },
+  ];
+}

@@ -1,0 +1,317 @@
+// Expense vouchers (/accounts/expense-vouchers, founder 4 Dec 2026): upload the month's expense bills per head (Amazon,
+// Flipkart, Meta …), read them, build one Tally voucher per bill, download the Tally XML + a check guide.
+// Expense parts only (purchase-type vouchers and the JVs that go with them). Sales stay with Tranzact and the plugins.
+// Pure: no React, no fetch. Tested in server/test/expenseVouchers.test.ts.
+
+/** The factory GSTIN (Uttar Pradesh) = the home registration. Other Heatronics GSTINs share the PAN. */
+export const HOME_GSTIN = '09AAGCH6109J1ZE';
+export const OWN_PAN = HOME_GSTIN.slice(2, 12);
+
+export const STATE_BY_CODE: Record<string, string> = {
+  '01': 'Jammu and Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh', '05': 'Uttarakhand', '06': 'Haryana',
+  '07': 'Delhi', '08': 'Rajasthan', '09': 'Uttar Pradesh', '10': 'Bihar', '19': 'West Bengal', '20': 'Jharkhand', '21': 'Odisha',
+  '22': 'Chhattisgarh', '23': 'Madhya Pradesh', '24': 'Gujarat', '27': 'Maharashtra', '29': 'Karnataka', '30': 'Goa', '32': 'Kerala',
+  '33': 'Tamil Nadu', '36': 'Telangana', '37': 'Andhra Pradesh',
+};
+
+export const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+export const stateOf = (gstin?: string | null) => (gstin && GSTIN_RE.test(gstin) ? STATE_BY_CODE[gstin.slice(0, 2)] ?? `State ${gstin.slice(0, 2)}` : null);
+export const isOwnGstin = (gstin?: string | null) => !!gstin && GSTIN_RE.test(gstin) && gstin.slice(2, 12) === OWN_PAN;
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Heads: one per kind of bill. Ledgers marked confirmed:false are not confirmed in Tally yet (founder's list, Oct 2026).
+
+export type Settle = 'creditor' | 'collection' | 'wallet' | 'payable';
+export interface Head {
+  id: string;
+  label: string;
+  /** The files to drop, in plain words. */
+  files: string;
+  partyLedger: string;
+  expenseLedger: string;
+  /** How the bill is settled: against a creditor, a collection ledger (fee taken from a payout), a prepaid wallet, or paid. */
+  settle: Settle;
+  tds?: { section: string; rate: number };
+  /** Transporter (GTA) bills: GST on reverse charge when the bill charges none. */
+  rcm?: boolean;
+  confirmed: boolean;
+}
+
+export const HEADS: Head[] = [
+  { id: 'amazon', label: 'Amazon', files: 'Fee and Ads invoices', partyLedger: 'Amazon Expenses (Creditors)', expenseLedger: 'Amazon Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Expenses (Creditors)', expenseLedger: 'Flipkart Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: false },
+  { id: 'blinkit', label: 'Blinkit', files: 'Ads and service invoices', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Ads', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: false },
+  { id: 'meta', label: 'Meta ads', files: 'Monthly ad invoices', partyLedger: 'Facebook India Online Services', expenseLedger: 'Facebook Ads', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, confirmed: false },
+  { id: 'google', label: 'Google ads', files: 'Monthly ad invoices', partyLedger: 'Google India Private Limited', expenseLedger: 'Google Ads', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, confirmed: false },
+  { id: 'snapmint', label: 'Snapmint', files: 'Commission invoice', partyLedger: 'Snapmint Collection', expenseLedger: 'Snapmint Charges', settle: 'collection', tds: { section: '194H', rate: 0.02 }, confirmed: true },
+  { id: 'easebuzz', label: 'Easebuzz', files: 'MDR invoice', partyLedger: 'Easebuzz Collection', expenseLedger: 'Payment Gateway Charges', settle: 'collection', confirmed: true },
+  { id: 'shiprocket', label: 'Shiprocket', files: 'Freight invoices', partyLedger: 'ShipRocket Collection A/C', expenseLedger: 'Freight Outward - Shiprocket', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'porter', label: 'Porter', files: 'Trip invoices', partyLedger: 'Porter (SmartShift Logistics)', expenseLedger: 'Freight Outward - Porter/Transport', settle: 'wallet', rcm: true, confirmed: true },
+  { id: 'shopflo', label: 'Shopflo', files: 'Monthly invoice', partyLedger: 'Shopflo', expenseLedger: 'Operations Platform Subscriptions', settle: 'creditor', tds: { section: '194J', rate: 0.02 }, confirmed: false },
+  { id: 'other', label: 'Other bills', files: 'Any other expense bill', partyLedger: 'Read from the bill', expenseLedger: 'Picked from past vouchers', settle: 'creditor', confirmed: false },
+];
+export const headById = (id: string) => HEADS.find((h) => h.id === id) ?? HEADS[HEADS.length - 1];
+
+export const SETTLE_WORDS: Record<Settle, string> = {
+  creditor: 'Bill to pay',
+  collection: 'Fee taken from payout',
+  wallet: 'Paid from prepaid wallet',
+  payable: 'Bill to pay',
+};
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// A bill as read from a file.
+
+export interface Bill {
+  id: string;
+  headId: string;
+  file: string;
+  page?: number;
+  supplier: string;
+  supplierGstin: string | null;
+  /** The Heatronics GSTIN printed on the bill (which registration it is billed to). */
+  billedToGstin: string | null;
+  billNo: string;
+  date: string; // ISO yyyy-mm-dd
+  taxable: number;
+  /** GST as printed on the bill. All 0 = no GST charged. */
+  igst: number;
+  cgst: number;
+  sgst: number;
+  total: number;
+  /** Bill from outside India (import of services). */
+  foreign?: boolean;
+  /** Reader confidence 0..1. */
+  confidence: number;
+  /** Ledger picked from past vouchers of this party (overrides the head default). */
+  pastLedger?: { ledger: string; count: number };
+}
+
+export type TaxKind = 'igst' | 'cgst-sgst' | 'rcm-igst' | 'rcm-cgst-sgst' | 'none';
+export const TAX_WORDS: Record<TaxKind, string> = {
+  igst: 'IGST',
+  'cgst-sgst': 'CGST + SGST',
+  'rcm-igst': 'RCM IGST',
+  'rcm-cgst-sgst': 'RCM CGST + SGST',
+  none: 'No GST',
+};
+
+export interface TaxCall {
+  kind: TaxKind;
+  rate: number; // 0.18, 0.05 …
+  /** Why, in one line (ASD-STE100). */
+  why: string;
+  /** Problems found on the bill. */
+  issues: string[];
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const GTA_RCM_RATE = 0.05;
+
+/** Decide IGST vs CGST + SGST vs RCM from the two GSTINs and the tax printed on the bill. */
+export function detectTax(b: Bill, head: Head): TaxCall {
+  const issues: string[] = [];
+  const printed = b.igst + b.cgst + b.sgst;
+  const buyer = b.billedToGstin ?? HOME_GSTIN;
+  if (!b.billedToGstin) { if (!b.foreign) issues.push('The bill shows no Heatronics GSTIN. Check that it is billed to us.'); }
+  else if (!GSTIN_RE.test(b.billedToGstin)) issues.push('The Heatronics GSTIN on the bill is not valid. Ask for a new bill.');
+  else if (!isOwnGstin(b.billedToGstin)) issues.push('The bill is billed to a GSTIN that is not ours. Ask for a new bill.');
+  else if (b.billedToGstin !== HOME_GSTIN) issues.push(`The bill is billed to the ${stateOf(b.billedToGstin)} GSTIN. Use that branch voucher type.`);
+  const buyerState = buyer.slice(0, 2);
+
+  if (b.foreign) {
+    return { kind: 'rcm-igst', rate: 0.18, why: 'Supplier is outside India. Pay IGST on reverse charge (import of services).', issues };
+  }
+  if (!b.supplierGstin) {
+    if (head.rcm) return { kind: 'rcm-cgst-sgst', rate: GTA_RCM_RATE, why: 'Transporter bill with no GSTIN. Pay GST on reverse charge.', issues };
+    if (printed > 0) issues.push('The bill charges GST but shows no supplier GSTIN. Do not take input credit.');
+    return { kind: 'none', rate: 0, why: 'Supplier has no GSTIN. No input credit.', issues };
+  }
+  if (!GSTIN_RE.test(b.supplierGstin)) issues.push('The supplier GSTIN is not valid. Check it on the GST portal.');
+  const same = b.supplierGstin.slice(0, 2) === buyerState;
+
+  if (printed === 0) {
+    if (head.rcm) {
+      return { kind: same ? 'rcm-cgst-sgst' : 'rcm-igst', rate: GTA_RCM_RATE, why: `Transporter charged no GST. Pay ${same ? 'CGST + SGST' : 'IGST'} on reverse charge at 5%.`, issues };
+    }
+    return { kind: 'none', rate: 0, why: 'The bill charges no GST.', issues };
+  }
+  const rate = b.taxable > 0 ? Math.round((printed / b.taxable) * 100) / 100 : 0;
+  if (![0.05, 0.12, 0.18, 0.28].includes(rate)) issues.push(`GST is ${Math.round(rate * 1000) / 10}% of the taxable value. Check the amounts.`);
+  if (same && b.igst > 0) issues.push('Supplier and Heatronics are in the same state, but the bill charges IGST. Ask for a new bill.');
+  if (!same && b.cgst + b.sgst > 0) issues.push('Supplier and Heatronics are in different states, but the bill charges CGST + SGST. Ask for a new bill.');
+  if (Math.abs(b.taxable + printed - b.total) > 1) issues.push('Taxable + GST is not equal to the bill total. Check the amounts.');
+  const kind: TaxKind = b.igst > 0 ? 'igst' : 'cgst-sgst';
+  const why = same
+    ? `Supplier in ${stateOf(b.supplierGstin)}, same state as us. CGST + SGST.`
+    : `Supplier in ${stateOf(b.supplierGstin)}, we are in ${STATE_BY_CODE[buyerState] ?? buyerState}. IGST.`;
+  return { kind, rate, why, issues };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The voucher for a bill.
+
+export interface Line { side: 'Dr' | 'Cr'; ledger: string; amount: number; kind: 'party' | 'expense' | 'gst' | 'rcm' | 'tds' }
+export type VoucherStatus = 'ready' | 'check' | 'skip';
+export interface Voucher {
+  id: string;
+  bill: Bill;
+  head: Head;
+  voucherType: string;
+  tax: TaxCall;
+  tds: { section: string; rate: number; amount: number } | null;
+  lines: Line[];
+  status: VoucherStatus;
+  issues: string[];
+  narration: string;
+}
+
+const branchSuffix = (gstin: string | null) => {
+  if (!gstin || gstin === HOME_GSTIN || !isOwnGstin(gstin)) return '';
+  const st = STATE_BY_CODE[gstin.slice(0, 2)];
+  return st ? `-${st.toUpperCase()}` : '';
+};
+
+export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null } = {}): Voucher {
+  const head = headById(b.headId);
+  const tax = detectTax(b, head);
+  const issues = [...tax.issues];
+  if (b.confidence < 0.8) issues.push('The reader is not sure of some values. Compare them with the bill.');
+  if (opts.duplicateOf) issues.push(`This bill number is already booked (${opts.duplicateOf}). Do not book it again.`);
+  if (!head.confirmed) issues.push(`The ledger "${head.expenseLedger}" is not confirmed in Tally.`);
+
+  const expense = b.pastLedger?.ledger ?? head.expenseLedger;
+  const lines: Line[] = [{ side: 'Dr', ledger: expense, amount: r2(b.taxable), kind: 'expense' }];
+  const printed = r2(b.igst + b.cgst + b.sgst);
+  if (tax.kind === 'igst') lines.push({ side: 'Dr', ledger: 'Input IGST', amount: r2(b.igst), kind: 'gst' });
+  if (tax.kind === 'cgst-sgst') {
+    lines.push({ side: 'Dr', ledger: 'Input CGST', amount: r2(b.cgst), kind: 'gst' });
+    lines.push({ side: 'Dr', ledger: 'Input SGST', amount: r2(b.sgst), kind: 'gst' });
+  }
+  if (tax.kind === 'rcm-igst') {
+    const t = r2(b.taxable * tax.rate);
+    lines.push({ side: 'Dr', ledger: 'Input IGST (RCM)', amount: t, kind: 'rcm' });
+    lines.push({ side: 'Cr', ledger: 'RCM IGST Payable', amount: t, kind: 'rcm' });
+  }
+  if (tax.kind === 'rcm-cgst-sgst') {
+    const half = r2((b.taxable * tax.rate) / 2);
+    lines.push({ side: 'Dr', ledger: 'Input CGST (RCM)', amount: half, kind: 'rcm' });
+    lines.push({ side: 'Dr', ledger: 'Input SGST (RCM)', amount: half, kind: 'rcm' });
+    lines.push({ side: 'Cr', ledger: 'RCM CGST Payable', amount: half, kind: 'rcm' });
+    lines.push({ side: 'Cr', ledger: 'RCM SGST Payable', amount: half, kind: 'rcm' });
+  }
+  const tds = head.tds ? { ...head.tds, amount: r2(b.taxable * head.tds.rate) } : null;
+  if (tds) lines.push({ side: 'Cr', ledger: `TDS Payable ${tds.section}`, amount: tds.amount, kind: 'tds' });
+  const forwardGst = tax.kind === 'igst' || tax.kind === 'cgst-sgst' ? printed : 0;
+  const party = r2(b.taxable + forwardGst - (tds?.amount ?? 0));
+  const partyLedger = head.id === 'other' ? b.supplier : head.partyLedger;
+  lines.push({ side: 'Cr', ledger: partyLedger, amount: party, kind: 'party' });
+
+  const status: VoucherStatus = opts.duplicateOf ? 'skip' : issues.length ? 'check' : 'ready';
+  return {
+    id: b.id,
+    bill: b,
+    head,
+    voucherType: `Purchase-Services${branchSuffix(b.billedToGstin)}`,
+    tax,
+    tds,
+    lines,
+    status,
+    issues,
+    narration: `${b.supplier} bill ${b.billNo} dated ${b.date}. ${SETTLE_WORDS[head.settle]}. Read from ${b.file}.`,
+  };
+}
+
+export const drTotal = (v: Voucher) => r2(v.lines.filter((l) => l.side === 'Dr').reduce((a, l) => a + l.amount, 0));
+export const crTotal = (v: Voucher) => r2(v.lines.filter((l) => l.side === 'Cr').reduce((a, l) => a + l.amount, 0));
+export const balanced = (v: Voucher) => Math.abs(drTotal(v) - crTotal(v)) < 0.01;
+export const gstOf = (b: Bill) => r2(b.igst + b.cgst + b.sgst);
+
+/** Build every voucher; a bill number seen twice for one supplier (or already in Tally) is a duplicate. */
+export function buildVouchers(bills: Bill[], booked: Set<string> = new Set()): Voucher[] {
+  const seen = new Map<string, string>();
+  return bills.map((b) => {
+    const key = `${(b.supplierGstin ?? b.supplier).toUpperCase()}|${b.billNo.toUpperCase()}`;
+    const dup = booked.has(key) ? 'in Tally' : seen.get(key) ?? null;
+    if (!seen.has(key)) seen.set(key, b.file);
+    return buildVoucher(b, { duplicateOf: dup });
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Check guide: what the books should show after the import.
+
+export interface LedgerMove { ledger: string; kind: Line['kind']; dr: number; cr: number; vouchers: number }
+export function ledgerMoves(vs: Voucher[]): LedgerMove[] {
+  const m = new Map<string, LedgerMove>();
+  for (const v of vs) for (const l of v.lines) {
+    const row = m.get(l.ledger) ?? { ledger: l.ledger, kind: l.kind, dr: 0, cr: 0, vouchers: 0 };
+    if (l.side === 'Dr') row.dr = r2(row.dr + l.amount); else row.cr = r2(row.cr + l.amount);
+    row.vouchers += 1;
+    m.set(l.ledger, row);
+  }
+  const order: Line['kind'][] = ['expense', 'gst', 'rcm', 'tds', 'party'];
+  return [...m.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || b.dr + b.cr - (a.dr + a.cr));
+}
+
+export interface HeadSum { head: Head; bills: number; taxable: number; gst: number; tds: number; total: number; check: number }
+export function headSums(vs: Voucher[]): HeadSum[] {
+  return HEADS.map((head) => {
+    const mine = vs.filter((v) => v.head.id === head.id && v.status !== 'skip');
+    return {
+      head,
+      bills: mine.length,
+      taxable: r2(mine.reduce((a, v) => a + v.bill.taxable, 0)),
+      gst: r2(mine.reduce((a, v) => a + gstOf(v.bill), 0)),
+      tds: r2(mine.reduce((a, v) => a + (v.tds?.amount ?? 0), 0)),
+      total: r2(mine.reduce((a, v) => a + v.bill.total, 0)),
+      check: mine.filter((v) => v.status === 'check').length,
+    };
+  }).filter((s) => s.bills > 0);
+}
+
+/** The steps to check the books after the import (ASD-STE100, one instruction a line). */
+export function checkSteps(vs: Voucher[], month: string): string[] {
+  const n = vs.filter((v) => v.status !== 'skip').length;
+  return [
+    'Take a backup of the Tally company.',
+    'Go to Gateway of Tally > Import > Transactions. Select the XML file.',
+    `Make sure Tally says ${n} vouchers imported and 0 errors.`,
+    `Open Day Book for ${month}. Filter by voucher type Purchase-Services.`,
+    'Compare each ledger total with the "Ledger totals" sheet. The difference must be 0.',
+    'Open GSTR-2B reconciliation. Make sure each bill number pairs with the portal.',
+    'Open the TDS report. Make sure each TDS line is in the correct section.',
+    'Mark each bill as booked on the "Bills" sheet.',
+  ];
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Sample bills so the page can be reviewed before the reader is built. Replaced by the server read.
+
+export const SAMPLE_MONTH = '2026-11';
+export function sampleBills(): Bill[] {
+  const b = (x: Partial<Bill> & Pick<Bill, 'id' | 'headId' | 'file' | 'supplier' | 'billNo' | 'taxable'>): Bill => {
+    const igst = x.igst ?? 0, cgst = x.cgst ?? 0, sgst = x.sgst ?? 0;
+    return {
+      supplierGstin: null, billedToGstin: HOME_GSTIN, date: '2026-11-30', igst, cgst, sgst,
+      total: r2(x.taxable + igst + cgst + sgst), confidence: 0.97, ...x,
+    };
+  };
+  return [
+    b({ id: 'a1', headId: 'amazon', file: 'AMZ-Fee-Nov26-1.pdf', supplier: 'Amazon Seller Services', supplierGstin: '29AAICA3918J1ZE', billNo: 'KA-ASSPL-26-1182', taxable: 184250, igst: 33165, pastLedger: { ledger: 'Amazon Fees', count: 7 } }),
+    b({ id: 'a2', headId: 'amazon', file: 'AMZ-Fee-Nov26-2.pdf', supplier: 'Amazon Seller Services', supplierGstin: '09AAICA3918J1ZH', billNo: 'UP-ASSPL-26-0841', taxable: 61200, cgst: 5508, sgst: 5508 }),
+    b({ id: 'a3', headId: 'amazon', file: 'AMZ-Ads-Nov26.pdf', supplier: 'Amazon Seller Services', supplierGstin: '29AAICA3918J1ZE', billNo: 'KA-ADS-26-5521', taxable: 248000, igst: 44640, pastLedger: { ledger: 'Cost of Advertising - Amazon', count: 4 } }),
+    b({ id: 'f1', headId: 'flipkart', file: 'FK-Commission-Nov.pdf', supplier: 'Flipkart Internet', supplierGstin: '29AABCF8078M1ZK', billNo: 'FKI-26-77310', taxable: 9120, igst: 1641.6 }),
+    b({ id: 'f2', headId: 'flipkart', file: 'FK-Ads-Nov.pdf', supplier: 'Flipkart Internet', supplierGstin: '29AABCF8078M1ZK', billNo: 'FKA-26-10221', taxable: 42500, igst: 7650, confidence: 0.72 }),
+    b({ id: 'm1', headId: 'meta', file: 'Meta-Nov26.pdf', supplier: 'Facebook India Online Services', supplierGstin: '27AACCF3970N1ZY', billNo: 'FBADS-426-104552', taxable: 612000, igst: 110160 }),
+    b({ id: 'g1', headId: 'google', file: 'Google-Ads-Nov26.pdf', supplier: 'Google India', supplierGstin: '29AACCG0527D1Z8', billNo: '5401928334', taxable: 205400, igst: 36972 }),
+    b({ id: 's1', headId: 'snapmint', file: 'Snapmint-Nov26.pdf', supplier: 'Snapmint Financial Services', supplierGstin: '27AAHCS6113P1Z1', billNo: 'SFS/26-27/1144', taxable: 21300, igst: 3834 }),
+    b({ id: 'e1', headId: 'easebuzz', file: 'Easebuzz-MDR-Nov.pdf', supplier: 'Easebuzz', supplierGstin: '27AAECE6563C1ZA', billNo: 'EBZ/1126/0091', taxable: 14820, igst: 2667.6 }),
+    b({ id: 'r1', headId: 'shiprocket', file: 'SR-Inv-Nov-1.pdf', supplier: 'Bigfoot Retail Solutions', supplierGstin: '07AAFCB6045N1ZK', billNo: 'SR/26/309911', taxable: 96300, igst: 17334 }),
+    b({ id: 'r2', headId: 'shiprocket', file: 'SR-Inv-Nov-1 (1).pdf', supplier: 'Bigfoot Retail Solutions', supplierGstin: '07AAFCB6045N1ZK', billNo: 'SR/26/309911', taxable: 96300, igst: 17334 }),
+    b({ id: 'p1', headId: 'porter', file: 'Porter-Nov-trips.pdf', supplier: 'SmartShift Logistics', supplierGstin: '29AAPCS5426Q1ZU', billNo: 'PTR-NOV-26-0448', taxable: 18640 }),
+    b({ id: 'p2', headId: 'porter', file: 'Porter-Nov-trips.pdf', page: 2, supplier: 'SmartShift Logistics', supplierGstin: '09AAPCS5426Q1ZT', billNo: 'PTR-NOV-26-0449', taxable: 6210 }),
+    b({ id: 'h1', headId: 'shopflo', file: 'Shopflo-Nov.pdf', supplier: 'Shopflo Technologies', supplierGstin: '29ABDCS4561R1Z2', billNo: 'SF-2611-208', taxable: 35000, cgst: 3150, sgst: 3150 }),
+    b({ id: 'o1', headId: 'other', file: 'Claude-Team-Nov.pdf', supplier: 'Anthropic PBC', billNo: 'INV-2026-11-8812', taxable: 16800, foreign: true, billedToGstin: null, confidence: 0.9 }),
+  ];
+}
