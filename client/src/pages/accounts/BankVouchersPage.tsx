@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Download, Upload } from 'lucide-react';
-import { PageBody, PageHeader, HeaderMore } from '../../components/ui/PageHeader';
+import { PageBody, PageHeader } from '../../components/ui/PageHeader';
+import { BOOK_TABS, bookHref } from '../booking/bookTabs';
 import { KpiTile } from '../../components/ui/KpiTile';
 import { DataTable } from '../../components/ui/DataTable';
 import { Empty, ErrorBox, InfoTip, Loading, Panel, StepNo } from '../../components/ui/states';
@@ -240,7 +241,7 @@ export function BankVouchersPage() {
         {periods.length ? `Tally books ${monthWords(periods[0])} to ${monthWords(periods[periods.length - 1])}` : 'No Tally books stored'}{savedAt ? ` · Saved ${timeWords(savedAt)}` : ''}
       </StatusPill>;
 
-  if (ctxError) return <><PageHeader title="Bank vouchers" /><PageBody><ErrorBox onRetry={() => window.location.reload()}>The Tally bank ledgers did not load. {ctxError}</ErrorBox></PageBody></>;
+  if (ctxError) return <><PageHeader title="Bank vouchers" tabs={BOOK_TABS} tab="bank" onTab={(id) => nav(bookHref(id))} /><PageBody><ErrorBox onRetry={() => window.location.reload()}>The Tally bank ledgers did not load. {ctxError}</ErrorBox></PageBody></>;
 
   return (
     <>
@@ -263,18 +264,20 @@ export function BankVouchersPage() {
             {!banks.length && <option value="">No bank ledger in Tally</option>}
             {banks.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}
           </select>
-          <HeaderMore><Button onClick={() => nav('/accounts/expense-vouchers')}>Expense vouchers</Button></HeaderMore>
           {primary}
         </>}
-        tabs={[
-          { id: 'statement', label: '1. Statement', count: lines.length },
-          { id: 'approve', label: '2. Approve', count: n.todo },
-          { id: 'download', label: '3. Download' },
-        ]}
-        tab={step}
-        onTab={(id) => go(id as Step)}
+        tabs={BOOK_TABS}
+        tab="bank"
+        onTab={(id) => nav(bookHref(id))}
       />
       <PageBody>
+        <div className="mb-4">
+          <SegmentedControl aria-label="Step" value={step} onChange={(s: Step) => go(s)} options={[
+            { id: 'statement', label: `1. Statement · ${lines.length}` },
+            { id: 'approve', label: `2. Approve · ${n.todo}` },
+            { id: 'download', label: '3. Download' },
+          ]} />
+        </div>
         {!context ? <Loading label="Opening the Tally bank ledgers" />
           : !banks.length ? <Empty title="No bank ledger found" hint="The stored Tally masters have no ledger under Bank Accounts or Bank OD A/c. Pull Tally on the Tally health page." />
             : loadError ? <ErrorBox onRetry={load}>The saved work for {bank} did not load. {loadError}</ErrorBox>

@@ -41,6 +41,10 @@ export interface ReadBill {
   notes?: string;
   pastLedger?: { ledger: string; count: number };
   learned?: Learned;
+  /** A credit note / credit memo (fee reversal, refund): it lowers the expense. Amounts are kept positive. */
+  credit?: boolean;
+  /** The invoice a credit note reverses, when printed. */
+  againstBill?: string;
 }
 
 const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
@@ -52,7 +56,10 @@ Return ONLY one JSON object, no prose: {"bills":[ ... ]}. Each item has these ke
 page (1-based page where the bill starts), docType, vendor, vendorGstin, buyerGstin (the Heatronics GSTIN printed on the bill), invoiceNo, invoiceDate (YYYY-MM-DD), period, placeOfSupply, currency (INR unless shown),
 nature (one line: what was bought), taxable, cgst, sgst, igst, cess, tcs, roundOff, total, reverseCharge (true/false if stated), foreign (true when the supplier is outside India),
 confidence (0 to 1: how sure you are of the amounts and the invoice number), notes (anything unclear: blurred digits, cut-off totals, totals that do not add up).
-Numbers as plain numbers (no ₹, no commas). Check taxable + taxes (+ round off) = total for each bill; if not, say so in notes and lower confidence.`;
+Numbers as plain numbers (no ₹, no commas). Check taxable + taxes (+ round off) = total for each bill; if not, say so in notes and lower confidence.
+docType is "tax invoice", "credit note" or "debit note". A credit note, credit memo, fee adjustment or refund document is docType "credit note": give its amounts as POSITIVE numbers and put the original invoice number in originalInvoiceNo.
+The same document printed on more than one page (same invoice or memo number) is ONE item. A payment receipt that is not a tax invoice or credit note is not an item.
+Write notes only for a real problem. Leave notes out when the bill reads clearly.`;
 
 const num0 = (n: number | null | undefined) => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
 
@@ -67,9 +74,30 @@ export function normaliseRead(raw: unknown, input: { headId: string; file: strin
     const page = typeof r.page === 'number' && r.page >= 1 ? Math.floor(r.page) : undefined;
     const conf = typeof r.confidence === 'number' && r.confidence >= 0 && r.confidence <= 1 ? r.confidence : 0.7;
     const foreign = r.foreign === true || (!!f.currency && f.currency.toUpperCase() !== 'INR');
-    out.push(toBill(f, { ...input, id: `${input.idPrefix}-${i + 1}`, page, confidence: conf, foreign }));
+    // A credit note (by its type, or printed with minus amounts): kept with positive amounts and the credit flag.
+    const neg = [f.total, f.taxable].some((n) => typeof n === 'number' && n < 0);
+    const credit = /credit/i.test(f.docType ?? '') || neg;
+    const pos = (n: number | null | undefined) => (typeof n === 'number' ? Math.abs(n) : n);
+    const g = credit ? { ...f, taxable: pos(f.taxable), igst: pos(f.igst), cgst: pos(f.cgst), sgst: pos(f.sgst), total: pos(f.total) } : f;
+    const b = toBill(g, { ...input, id: `${input.idPrefix}-${i + 1}`, page, confidence: conf, foreign });
+    if (credit) {
+      b.credit = true;
+      const orig = typeof r.originalInvoiceNo === 'string' ? r.originalInvoiceNo.trim().slice(0, 60) : '';
+      if (orig) b.againstBill = orig;
+    }
+    out.push(b);
   });
-  return out;
+  // The same bill number twice in ONE file = the same document printed on more pages: keep one (the first page).
+  const seen = new Map<string, ReadBill>();
+  const kept: ReadBill[] = [];
+  for (const b of out) {
+    const k = b.billNo.trim().toUpperCase();
+    const first = k ? seen.get(k) : undefined;
+    if (!first) { if (k) seen.set(k, b); kept.push(b); continue; }
+    const pages = `Pages ${first.page ?? '?'} and ${b.page ?? '?'} carry the same number ${b.billNo}. Counted once.`;
+    first.notes = first.notes ? `${first.notes} ${pages}` : pages;
+  }
+  return kept;
 }
 
 export function toBill(f: InvoiceFacts, x: { headId: string; file: string; id: string; page?: number; confidence: number; foreign?: boolean }): ReadBill {
@@ -147,7 +175,12 @@ export interface TaxLedgers {
   rcmIgstPayable?: string; rcmCgstPayable?: string; rcmSgstPayable?: string;
   /** TDS payable ledger by section ("194C" → name). */
   tds: Record<string, string>;
+  /** Input GST ledgers of a branch GSTIN, by state in capitals ("HARYANA" → names). */
+  byState?: Record<string, { igst?: string; cgst?: string; sgst?: string }>;
 }
+/** States with a Heatronics GSTIN today, plus the common ones (longest first so "Uttar Pradesh" wins over "Pradesh"). */
+const STATE_NAMES = ['Andhra Pradesh', 'Uttar Pradesh', 'Madhya Pradesh', 'Himachal Pradesh', 'West Bengal', 'Tamil Nadu', 'Maharashtra',
+  'Karnataka', 'Telangana', 'Haryana', 'Gujarat', 'Rajasthan', 'Delhi', 'Punjab', 'Kerala', 'Bihar', 'Odisha', 'Assam', 'Uttarakhand', 'Jharkhand', 'Chhattisgarh', 'Goa'];
 
 /** Real GST / RCM / TDS ledger names: the one used most on past purchase-type vouchers, else the first master that fits. */
 export function taxLedgers(masters: Pick<TallyMasters, 'ledgers'> | null, vouchers: TallyVoucher[]): TaxLedgers {
@@ -164,10 +197,13 @@ export function taxLedgers(masters: Pick<TallyMasters, 'ledgers'> | null, vouche
   const rcm = (n: string) => /rcm|reverse/i.test(n);
   const head = (l: TallyLedger, h: string) => (l.dutyHead ? l.dutyHead.toUpperCase().includes(h) : new RegExp(h, 'i').test(l.name));
   const input = (l: TallyLedger) => /input|itc/i.test(l.name) || (/duties|tax|current asset/i.test(`${l.group} ${l.primary}`) && !/output|payable/i.test(l.name));
+  // A GST ledger whose name ends "-<STATE>" belongs to that state's branch GSTIN (same rule as the GST refund page).
+  const branchOf = (n: string) => STATE_NAMES.find((st) => new RegExp(`[-–(\\s]\\s*${st}\\s*\\)?$`, 'i').test(n.trim())) ?? null;
+  const home = (l: TallyLedger) => { const b = branchOf(l.name); return !b || b === 'Uttar Pradesh'; };
   const t: TaxLedgers = {
-    igst: pick((l) => head(l, 'IGST') && input(l) && !rcm(l.name)),
-    cgst: pick((l) => head(l, 'CGST') && input(l) && !rcm(l.name)),
-    sgst: pick((l) => (head(l, 'SGST') || head(l, 'UTGST')) && input(l) && !rcm(l.name)),
+    igst: pick((l) => head(l, 'IGST') && input(l) && !rcm(l.name) && home(l)),
+    cgst: pick((l) => head(l, 'CGST') && input(l) && !rcm(l.name) && home(l)),
+    sgst: pick((l) => (head(l, 'SGST') || head(l, 'UTGST')) && input(l) && !rcm(l.name) && home(l)),
     rcmIgst: pick((l) => head(l, 'IGST') && rcm(l.name) && !/payable/i.test(l.name)),
     rcmCgst: pick((l) => head(l, 'CGST') && rcm(l.name) && !/payable/i.test(l.name)),
     rcmSgst: pick((l) => head(l, 'SGST') && rcm(l.name) && !/payable/i.test(l.name)),
@@ -176,6 +212,13 @@ export function taxLedgers(masters: Pick<TallyMasters, 'ledgers'> | null, vouche
     rcmSgstPayable: pick((l) => head(l, 'SGST') && rcm(l.name) && /payable/i.test(l.name)),
     tds: {},
   };
+  const byState: NonNullable<TaxLedgers['byState']> = {};
+  for (const st of STATE_NAMES.filter((x) => x !== 'Uttar Pradesh')) {
+    const mine = (l: TallyLedger) => branchOf(l.name) === st && input(l) && !rcm(l.name);
+    const x = { igst: pick((l) => head(l, 'IGST') && mine(l)), cgst: pick((l) => head(l, 'CGST') && mine(l)), sgst: pick((l) => (head(l, 'SGST') || head(l, 'UTGST')) && mine(l)) };
+    if (x.igst || x.cgst || x.sgst) byState[st.toUpperCase()] = Object.fromEntries(Object.entries(x).filter(([, v]) => v)) as { igst?: string; cgst?: string; sgst?: string };
+  }
+  if (Object.keys(byState).length) t.byState = byState;
   for (const sec of ['194C', '194H', '194J', '194I', '194Q', '194A']) {
     const n = pick((l) => /\btds\b/i.test(l.name) && new RegExp(sec.replace('194', '194\\s*'), 'i').test(l.name) && !/receivable|amazon|tcs/i.test(l.name));
     if (n) t.tds[sec] = n;

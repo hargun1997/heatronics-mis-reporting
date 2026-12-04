@@ -7,6 +7,7 @@
 //   POST /export/:month    keep a downloaded XML + its check guide (expense-vouchers/exports/<month>/<id>), listed on the month
 //   GET  /export/:month/:id  download a past XML + guide again
 // READ ONLY on Tally: the stored Day Books and masters only. Nothing is posted to Tally; the page downloads an XML file.
+import { createHash } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { claudeCompleteText, isClaudeConfigured, stripJsonFence, type ClaudePart } from '../services/claudeClient.js';
 import { latestMonths, readMasters, readVouchers } from '../connectors/tally/bookStore.js';
@@ -21,11 +22,16 @@ const h = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Reque
   });
 };
 
-export const HEAD_IDS = ['amazon', 'flipkart', 'blinkit', 'meta', 'google', 'snapmint', 'easebuzz', 'shiprocket', 'porter', 'shopflo', 'other'];
+export const HEAD_IDS = ['amazon', 'flipkart', 'blinkit', 'meta', 'google', 'snapmint', 'easebuzz', 'shiprocket', 'delhivery', 'porter', 'shopflo', 'other'];
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const SAFE = /^[a-z0-9-]{4,80}$/;
 const IMAGE = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const MAX_FILE = 30 * 1024 * 1024; // base64 chars (≈ 22 MB file)
+// Token use (founder, 4 Dec 2026: "minimise the token usage"): (1) the same file read again reuses the stored answer (no Claude call);
+// (2) a PDF with a text layer is read from its text by a small model; (3) a scan or photo goes to a mid model, never the default Opus.
+const READ_TEXT_MODEL = process.env.EXPENSE_READ_TEXT_MODEL || 'claude-haiku-5-5';
+const READ_IMAGE_MODEL = process.env.EXPENSE_READ_MODEL || 'claude-sonnet-5-5';
+const READ_CACHE_VERSION = 2; // 2: credit notes + one item per document (4 Dec 2026)
 const BOOK_MONTHS = 12;
 
 async function books() {
@@ -60,14 +66,18 @@ router.post('/read', h(async (req, res) => {
   if (!headId) return res.status(400).json({ error: 'Unknown head.' });
   if (!name || !data) return res.status(400).json({ error: 'Send one file with its name and data.' });
   if (data.length > MAX_FILE) return res.status(413).json({ error: 'The file is too large. Split it into smaller PDFs.' });
+  const pdfTextLayer = typeof (body.file as { text?: unknown } | undefined)?.text === 'string' ? String((body.file as { text: string }).text).slice(0, 150000) : '';
   let part: ClaudePart;
-  if (mime === 'application/pdf') part = { pdf: { data } };
+  if (mime === 'application/pdf') part = pdfTextLayer ? { text: `Text of the PDF (page by page):\n${pdfTextLayer}` } : { pdf: { data } };
   else if (IMAGE.has(mime)) part = { image: { mimeType: mime, data } };
   else return res.status(415).json({ error: 'Send a PDF or a photo (PNG, JPEG, WEBP).' });
 
-  const text = await claudeCompleteText({
+  const hash = createHash('sha256').update(`${READ_CACHE_VERSION}|${headId}|${data}`).digest('hex').slice(0, 40);
+  const cached = await readJson<{ text: string } | null>(`expense-vouchers/read-cache/${hash}`, null).catch(() => null);
+  const text = cached?.text ?? await claudeCompleteText({
     system: READ_SYSTEM,
     parts: [{ text: `File: ${name}. Head: ${headId}.` }, part, { text: 'Read every bill in this file. Return the JSON object only.' }],
+    model: pdfTextLayer ? READ_TEXT_MODEL : READ_IMAGE_MODEL,
     maxTokens: 16000,
     effort: 'low',
     feature: 'expense-vouchers-read',
@@ -77,6 +87,7 @@ router.post('/read', h(async (req, res) => {
   const idPrefix = `${headId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   // Keep the original: the bills can always be checked against it, months later.
   await writeJson(`expense-vouchers/files/${month}/${idPrefix}`, { name, mime, data, headId, at: new Date().toISOString(), by: who(req) });
+  if (!cached) await writeJson(`expense-vouchers/read-cache/${hash}`, { text, at: new Date().toISOString() }).catch(() => undefined);
   const bills = normaliseRead(raw, { headId, file: name, idPrefix });
   const { masters, vouchers } = await books();
   for (const b of bills) {

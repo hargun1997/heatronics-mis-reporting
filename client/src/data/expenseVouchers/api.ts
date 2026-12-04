@@ -1,8 +1,10 @@
 // Expense vouchers: calls to server/src/routes/expenseVouchers.ts. Files are read one at a time (each is one Claude call).
 import { fileToAttachment } from '../bookingAssistant/bookingClient';
+import { pdfText, usableText } from '../../utils/pdfText';
 import type { Bill, TaxLedgers } from './model';
 
-export interface UpFile { name: string; size: number; headId: string; state: 'read' | 'waiting' | 'reading' | 'failed'; error?: string; fileId?: string; at?: string }
+export interface UpFile { name: string; size: number; headId: string; state: 'read' | 'waiting' | 'reading' | 'failed'; error?: string; fileId?: string; at?: string;
+  /** When reading started (ISO), and when the file was added. */ startedAt?: string; addedAt?: string }
 export interface ExportRef { id: string; at: string; by?: string; vouchers: number; total: number; ids: string[] }
 export interface Context { configured: boolean; periods: string[]; tax: TaxLedgers; ledgers: string[]; voucherTypes?: string[] }
 export interface MonthDoc { month: string; savedAt: string; savedBy?: string; files: UpFile[]; bills: Bill[]; accepted: string[]; skipped: string[]; exports: ExportRef[] }
@@ -25,9 +27,11 @@ export const saveMonth = (doc: Omit<MonthDoc, 'savedAt' | 'savedBy' | 'exports'>
 export async function readFile(month: string, headId: string, file: File, name = file.name): Promise<{ bills: Bill[]; fileId: string }> {
   const a = await fileToAttachment(file);
   if ((a.kind !== 'pdf' && a.kind !== 'image') || !a.data) throw new Error('Send a PDF or a photo.');
+  // A PDF with a text layer goes to Claude as text (fewer tokens). The original PDF is still sent and kept.
+  const t = a.kind === 'pdf' ? await pdfText(file) : null;
   return call<{ bills: Bill[]; fileId: string }>(`${BASE}/read`, {
     method: 'POST',
-    body: JSON.stringify({ month, headId, file: { name, mime: a.mime, data: a.data } }),
+    body: JSON.stringify({ month, headId, file: { name, mime: a.mime, data: a.data, ...(usableText(t) ? { text: t.text.slice(0, 150000) } : {}) } }),
   });
 }
 

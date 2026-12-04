@@ -906,3 +906,24 @@ import). Server `routes/bankVouchers.ts` + pure `services/bankVouchers.ts` (`ban
 /file/:bank(/:id)` (originals kept), `POST/GET /export/:bank(/:id)`. Statement months whose Day Books are not stored go to Check.
 Test `server/test/bankVouchers.test.ts` (synthetic data).
 
+
+## Book pages (founder, 4 Dec 2026)
+ONE row of header tabs on 3 pages (`pages/booking/bookTabs.ts BOOK_TABS`): Book an invoice (`/booking-assistant`) · Monthly expense vouchers ·
+Bank vouchers; each page's steps are a ViewSwitch under the header. Book an invoice = "Upload and make XML" (`pages/booking/InvoiceXmlPanel.tsx`:
+same reader + model as expense vouchers, approve each voucher, XML + guide; work kept in localStorage `mis.book-invoice.v1`) | "Ask how to book"
+(the old assistant, `?view=ask`). Expense vouchers reads 3 files at a time (`READ_AT_ONCE`), shows "Reading the files" (now / next / done with
+bills, ₹, time, failed + Try again) and Approve / Download stay shut until every file is read. **Token use:** `routes/expenseVouchers.ts /read`
+reuses the stored answer for the same file (`expense-vouchers/read-cache/<sha256>`), reads a PDF with a text layer from its text
+(`client/src/utils/pdfText.ts`, pdf.js in the browser) with `claude-haiku-5-5` (`EXPENSE_READ_TEXT_MODEL`), and scans / photos with
+`claude-sonnet-5-5` (`EXPENSE_READ_MODEL`), never the default Opus. The original file is always kept.
+**Bill reading fixes (4 Dec 2026, November files):** credit notes (Amazon "-C-" numbers, Meta credit memos, minus amounts, reader
+`docType` credit note) = `Bill.credit` / `isCredit` → Debit Note voucher, every line on the other side, Agst Ref the original bill
+(`againstBill`), minus in head totals; the same number on more pages of ONE file = one bill (`normaliseRead`); a branch-GSTIN bill is
+not a problem (branch voucher type + branch input GST ledgers `TaxLedgers.byState`, names ending "-<STATE>"; none found = Check); a
+reader note sends a voucher to Check only below confidence 0.9; GST % check skipped under ₹10 taxable; Delhivery head added; Blinkit
+payout Excel files are not bills (PDF tax invoices only). Read cache version 2 (old answers are read again once).
+**Pick, ambiguous, paise (4 Dec 2026):** Download step = `PickList` (tick all, a whole head, or single approved vouchers; `unpicked`
+set); the XML, the guide and "In XML" marks cover only the ticked ones. Status `ambiguous` (reader confidence < 0.9, or the same
+bill number again with another amount; same amount = Not booked) has its own filter; a person decides. Voucher amounts show paise
+(`utils/money.ts inrExact`), never ₹0 for 5 paise. Heads with no file show "Pending" + one line naming them. Book an invoice opens
+on "Ask how to book" (`?view=xml` = upload).

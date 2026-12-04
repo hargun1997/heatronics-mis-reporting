@@ -18,6 +18,14 @@ export function inrFull(n: number | null | undefined, opts: { abs?: boolean; emp
   return `${v < 0 ? '−' : ''}₹${Math.abs(v).toLocaleString('en-IN')}`;
 }
 
+/** ₹ with paise when the amount has paise (₹0.05, ₹1,234.50), else whole rupees. For vouchers: a small amount never shows as ₹0. */
+export function inrExact(n: number | null | undefined, opts: { empty?: string } = {}): string {
+  if (n == null || !Number.isFinite(n)) return opts.empty ?? '—';
+  const v = Math.round(n * 100) / 100;
+  const paise = Math.abs(v % 1) > 0.0001;
+  return `${v < 0 ? '−' : ''}₹${Math.abs(v).toLocaleString('en-IN', paise ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {})}`;
+}
+
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** "2026-11-21" → "21 Nov"; "2026-10" → "Oct 2026". Pages never show ISO dates. */
