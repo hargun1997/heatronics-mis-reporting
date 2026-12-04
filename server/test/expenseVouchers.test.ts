@@ -24,18 +24,18 @@ test('wrong tax type for the states is flagged', () => {
   assert.ok(t.issues.some((i) => i.includes('same state')));
 });
 
-test('transporter with no GST = RCM at 5%, foreign = RCM IGST', () => {
-  const p = detectTax(bill({ headId: 'porter', supplierGstin: '29AAPCS5426Q1ZU', igst: 0, total: 1000 }), headById('porter'));
-  assert.equal(p.kind, 'rcm-igst');
-  assert.equal(p.rate, 0.05);
-  const local = detectTax(bill({ headId: 'porter', supplierGstin: '09AAPCS5426Q1ZT', igst: 0, total: 1000 }), headById('porter'));
-  assert.equal(local.kind, 'rcm-cgst-sgst');
+test('Porter is booked as the books do (no RCM, Freight Inward, 194C); foreign = RCM IGST', () => {
+  const p = buildVoucher(bill({ headId: 'porter', supplierGstin: '29AAPCS5426Q1ZU' }));
+  assert.equal(p.tax.kind, 'igst');
+  assert.equal(p.lines.find((l) => l.kind === 'party')?.ledger, 'Porter');
+  assert.equal(p.lines.find((l) => l.kind === 'expense')?.ledger, 'Freight Inward - Porter/Transport');
+  assert.equal(p.lines.find((l) => l.kind === 'tds')?.amount, 20);
   assert.equal(detectTax(bill({ headId: 'other', supplierGstin: null, foreign: true, igst: 0, billedToGstin: null }), headById('other')).kind, 'rcm-igst');
 });
 
-test('bill to another Heatronics GSTIN uses that branch voucher type; a GSTIN not ours is flagged', () => {
+test('bill to another Heatronics GSTIN stays Purchase-Expense (as the books do); a GSTIN not ours is flagged', () => {
   const v = buildVoucher(bill({ billedToGstin: '29AAGCH6109J1ZC' }));
-  assert.equal(v.voucherType, 'Purchase-Expense-KARNATAKA');
+  assert.equal(v.voucherType, 'Purchase-Expense');
   assert.ok(detectTax(bill({ billedToGstin: '09AAAAA0000A1Z5' }), headById('meta')).issues.some((i) => i.includes('not ours')));
 });
 
@@ -123,16 +123,35 @@ test('a credit note is a Debit Note with every line on the other side', () => {
   assert.match(tallyXml([{ ...buildVoucher(bill({ credit: true, againstBill: 'INV-9' })), status: 'ready' }]), /<NAME>INV-9<\/NAME><BILLTYPE>Agst Ref<\/BILLTYPE>/);
 });
 
-test('a bill billed to a branch GSTIN is not a problem; it takes the branch voucher type and GST ledgers', () => {
+test('a branch bill is not a problem: Purchase-Expense on the home GST ledgers by rate (as the books do)', () => {
   const b = bill({ supplierGstin: '06AAICA3918J1ZM', billedToGstin: '06AAGCH6109J1ZK', igst: 0, cgst: 90, sgst: 90 });
-  const ctx = { tax: { cgst: 'Input CGST', sgst: 'Input SGST', tds: {}, byState: { HARYANA: { cgst: 'CGST Input-Haryana', sgst: 'SGST Input-Haryana' } } } };
-  const v = buildVoucher(b, { ctx });
-  assert.equal(v.voucherType, 'Purchase-Expense-HARYANA');
+  const tax = { cgst: 'Input CGST', sgst: 'Input SGST', tds: {}, byRate: { cgst: { '9': 'CGST Input - 9%', '2.5': 'CGST Input - 2.5%' }, sgst: { '9': 'SGST Input - 9%' }, igst: { '18': 'IGST Input - 18%', '5': 'IGST Input - 5%' } } };
+  const v = buildVoucher(b, { ctx: { tax } });
+  assert.equal(v.voucherType, 'Purchase-Expense');
   assert.equal(v.tax.kind, 'cgst-sgst');
-  assert.ok(!v.issues.some((i) => /branch voucher type/.test(i)));
-  assert.deepEqual(v.lines.filter((l) => l.kind === 'gst').map((l) => l.ledger), ['CGST Input-Haryana', 'SGST Input-Haryana']);
-  const none = buildVoucher(b, { ctx: { tax: { tds: {} } } });
-  assert.ok(none.issues.some((i) => /No Haryana input GST ledger/.test(i)));
+  assert.deepEqual(v.lines.filter((l) => l.kind === 'gst').map((l) => l.ledger), ['CGST Input - 9%', 'SGST Input - 9%']);
+  assert.equal(v.issues.filter((i) => /GST ledger|voucher type/.test(i)).length, 0);
+  const five = buildVoucher(bill({ igst: 50, total: 1050 }), { ctx: { tax } });
+  assert.equal(five.lines.find((l) => l.kind === 'gst')?.ledger, 'IGST Input - 5%');
+});
+
+test('a credit note is a Debit Note with no TDS', () => {
+  const v = buildVoucher(bill({ headId: 'meta', credit: true, againstBill: 'INV-1' }));
+  assert.equal(v.voucherType, 'Debit Note');
+  assert.equal(v.lines.some((l) => l.kind === 'tds'), false);
+  assert.ok(balanced(v));
+});
+
+test('a bill with several fee lines takes one expense ledger per fee, from the party\'s past ledgers', () => {
+  const learned = { pastVouchers: 9, expenseLedgers: [{ ledger: 'Amazon Storage Fee', count: 5 }, { ledger: 'Amazon Weight Handling Fee', count: 5 }, { ledger: 'Amazon Pick & Pack Fee', count: 3 }] };
+  const items = [{ description: 'FBA Storage Fee', amount: 400 }, { description: 'FBA Weight Handling Fee', amount: 350 }, { description: 'Pick and Pack Fee', amount: 200 }, { description: 'Mystery charge', amount: 50 }];
+  const v = buildVoucher(bill({ learned, items, pastLedger: { ledger: 'Amazon Storage Fee', count: 5 } }));
+  const ex = v.lines.filter((l) => l.kind === 'expense');
+  assert.deepEqual(ex.map((l) => [l.ledger, l.amount]), [['Amazon Storage Fee', 450], ['Amazon Weight Handling Fee', 350], ['Amazon Pick & Pack Fee', 200]]);
+  assert.ok(v.issues.some((i) => /Mystery charge/.test(i)));
+  assert.ok(balanced(v));
+  // Lines that do not add up to the taxable value = one line, as before.
+  assert.equal(buildVoucher(bill({ learned, items: items.slice(0, 2) })).lines.filter((l) => l.kind === 'expense').length, 1);
 });
 
 test('a reader note sends a voucher to Check only when the reader is unsure', () => {
@@ -156,7 +175,7 @@ test('ambiguous: the reader is unsure, or the same number comes with another amo
 
 test('only Tally voucher types and ledgers: past type first, names matched, the rest listed to create', async () => {
   const { ledgersToCreate, resolveLedger } = await import('../../client/src/data/expenseVouchers/model.ts');
-  const known = new Set(['ShipRocket Collection A/C', 'Freight Outward - Shiprocket', 'IGST Input - 18%', 'TDS Payable - 194C']);
+  const known = new Set(['ShipRocket Collection A/C', 'Freight Charges (Shiprocket)', 'IGST Input - 18%', 'TDS Payable - 194C']);
   assert.equal(resolveLedger('ShipRocket Collection', known), 'ShipRocket Collection A/C');
   assert.equal(resolveLedger('New Vendor', known), null);
   const ctx = { tax: { igst: 'IGST Input - 18%', tds: { '194C': 'TDS Payable - 194C' } }, known, types: ['Purchase-Expense', 'Journal', 'Debit Note'] };
@@ -169,7 +188,7 @@ test('only Tally voucher types and ledgers: past type first, names matched, the 
   assert.equal(past.voucherType, 'Journal');
   const branch = buildVoucher(bill({ headId: 'shiprocket', billedToGstin: '29AAGCH6109J1ZC' }), { ctx });
   assert.equal(branch.voucherType, 'Purchase-Expense');
-  assert.ok(branch.issues.some((i) => /no Purchase-Expense voucher type for the KARNATAKA branch/.test(i)));
+  assert.ok(!branch.issues.some((i) => /voucher type/.test(i)));
   const other = buildVoucher(bill({ headId: 'other', supplier: 'New Vendor' }), { ctx });
   assert.deepEqual(other.toCreate, ['New Vendor']);
   assert.equal(ledgersToCreate([other])[0].kind, 'party');

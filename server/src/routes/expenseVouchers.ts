@@ -31,7 +31,7 @@ const MAX_FILE = 30 * 1024 * 1024; // base64 chars (≈ 22 MB file)
 // (2) a PDF with a text layer is read from its text by a small model; (3) a scan or photo goes to a mid model, never the default Opus.
 const READ_TEXT_MODEL = process.env.EXPENSE_READ_TEXT_MODEL || 'claude-haiku-5-5';
 const READ_IMAGE_MODEL = process.env.EXPENSE_READ_MODEL || 'claude-sonnet-5-5';
-const READ_CACHE_VERSION = 2; // 2: credit notes + one item per document (4 Dec 2026)
+const READ_CACHE_VERSION = 3; // 2: credit notes + one item per document; 3: fee lines (4 Dec 2026)
 const BOOK_MONTHS = 12;
 
 async function books() {

@@ -41,15 +41,15 @@ export interface Head {
 // They are only a first guess: a name is matched to the Tally masters (`resolveLedger`), and the party's own past vouchers win.
 export const HEADS: Head[] = [
   { id: 'amazon', label: 'Amazon', files: 'Fee and Ads invoices', partyLedger: 'Amazon Expenses (Creditors)', expenseLedger: 'Amazon Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
-  { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller Account', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller A/c', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'blinkit', label: 'Blinkit', files: 'Ads and service tax invoices (PDF). Payout Excel files are not bills', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Advertising', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'meta', label: 'Meta ads', files: 'Monthly ad invoices', partyLedger: 'Facebook India Online Services Private Limited', expenseLedger: 'Meta Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'google', label: 'Google ads', files: 'Monthly ad invoices', partyLedger: 'Google India Pvt Ltd', expenseLedger: 'Google Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'snapmint', label: 'Snapmint', files: 'Commission invoice', partyLedger: 'Snapmint Collection', expenseLedger: 'BNPL Processing Fee - Snapmint', settle: 'collection', tds: { section: '194H', rate: 0.02 }, confirmed: true },
   { id: 'easebuzz', label: 'Easebuzz', files: 'MDR invoice', partyLedger: 'Easebuzz Collection A/c', expenseLedger: 'PG Transaction Fee - Easebuzz', settle: 'collection', confirmed: true },
-  { id: 'shiprocket', label: 'Shiprocket', files: 'Freight invoices', partyLedger: 'ShipRocket Collection', expenseLedger: 'Freight Outward - Shiprocket', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
-  { id: 'delhivery', label: 'Delhivery', files: 'Freight invoices', partyLedger: 'Delhivery Limited', expenseLedger: 'Freight Outward - Delhivery', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: false },
-  { id: 'porter', label: 'Porter', files: 'Trip invoices', partyLedger: 'Porter (SmartShift Logistics)', expenseLedger: 'Freight Outward - Porter/Transport', settle: 'wallet', rcm: true, confirmed: true },
+  { id: 'shiprocket', label: 'Shiprocket', files: 'Freight invoices', partyLedger: 'ShipRocket Collection', expenseLedger: 'Freight Charges (Shiprocket)', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'delhivery', label: 'Delhivery', files: 'Freight invoices', partyLedger: 'Delhivery Limited', expenseLedger: 'Warranty Shipping - DelhiveryOne', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'porter', label: 'Porter', files: 'Trip invoices', partyLedger: 'Porter', expenseLedger: 'Freight Inward - Porter/Transport', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'shopflo', label: 'Shopflo', files: 'Monthly invoice', partyLedger: 'SHOPFLO TECHNOLOGIES PVT LTD', expenseLedger: 'Checkout Fee - Shopflo', settle: 'creditor', tds: { section: '194J', rate: 0.02 }, confirmed: true },
   { id: 'other', label: 'Other bills', files: 'Any other expense bill', partyLedger: 'Read from the bill', expenseLedger: 'Picked from past vouchers', settle: 'creditor', confirmed: false },
 ];
@@ -101,6 +101,8 @@ export interface Bill {
   exportedIn?: { id: string; at: string };
   /** A credit note / credit memo (fee reversal, refund). Amounts are positive; the voucher lowers the expense. */
   credit?: boolean;
+  /** Fee lines before tax, as printed (Amazon fee invoices list several). */
+  items?: { description: string; amount: number }[];
   /** The invoice a credit note reverses, when printed. */
   againstBill?: string;
 }
@@ -165,6 +167,8 @@ export interface Learned {
   /** Voucher type this party's past bills / credit notes used in Tally. */
   voucherType?: string;
   creditType?: string;
+  /** Every expense ledger the party's past vouchers used, most used first. */
+  expenseLedgers?: { ledger: string; count: number }[];
 }
 
 /** Real ledger names from Tally (GET /api/expense-vouchers/context). Without it the generic names are used and flagged. */
@@ -175,6 +179,8 @@ export interface TaxLedgers {
   tds: Record<string, string>;
   /** Input GST ledgers of a branch GSTIN, by state in capitals. */
   byState?: Record<string, { igst?: string; cgst?: string; sgst?: string }>;
+  /** Input GST ledgers by rate in the name ("18" → "IGST Input - 18%", CGST "9" → "CGST Input - 9%"). */
+  byRate?: { igst?: Record<string, string>; cgst?: Record<string, string>; sgst?: Record<string, string> };
 }
 /** `known` = every ledger in the Tally masters (Tally health); `types` = every voucher type the Day Books use. Nothing outside them is made. */
 export interface Ctx { tax?: TaxLedgers; known?: Set<string>; types?: string[] }
@@ -295,11 +301,36 @@ export function ledgersToCreate(vs: Voucher[]): { ledger: string; kind: Line['ki
   return [...m.values()].sort((a, b) => b.vouchers.length - a.vouchers.length);
 }
 
-const branchSuffix = (gstin: string | null) => {
-  if (!gstin || gstin === HOME_GSTIN || !isOwnGstin(gstin)) return '';
-  const st = STATE_BY_CODE[gstin.slice(0, 2)];
-  return st ? `-${st.toUpperCase()}` : '';
-};
+const STOPW = new Set(['fee', 'fees', 'charge', 'charges', 'amazon', 'shiprocket', 'flipkart', 'service', 'services', 'the', 'and', 'for', 'with', 'india', 'pvt', 'ltd']);
+const wordsOf = (s: string) => new Set((s.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter((w) => !STOPW.has(w)));
+/** Fee lines → expense ledgers (summed per ledger). No usable lines = one line on the main ledger. */
+export function splitItems(b: Bill, main: string, known?: Set<string>): { ledger: string; amount: number; unmatched: string[] }[] {
+  const items = (b.items ?? []).filter((i) => i.amount > 0);
+  const sum = r2(items.reduce((a, i) => a + i.amount, 0));
+  if (items.length < 2 || Math.abs(sum - b.taxable) > 1) return [{ ledger: main, amount: b.taxable, unmatched: [] }];
+  const past = (b.learned?.expenseLedgers ?? []).map((x) => x.ledger);
+  const pool = past.length ? past : [...(known ?? [])].filter((n) => wordsOf(n).size && /amazon|shiprocket|flipkart|blinkit/i.test(n) && new RegExp(b.headId, 'i').test(n));
+  const out = new Map<string, { ledger: string; amount: number; unmatched: string[] }>();
+  for (const it of items) {
+    const w = wordsOf(it.description);
+    let best = '', score = 0;
+    for (const l of pool) {
+      const lw = wordsOf(l);
+      const s = [...w].filter((x) => lw.has(x)).length;
+      if (s > score) { best = l; score = s; }
+    }
+    const ledger = score ? best : main;
+    const row = out.get(ledger) ?? { ledger, amount: 0, unmatched: [] };
+    row.amount = r2(row.amount + it.amount);
+    if (!score) row.unmatched.push(it.description);
+    out.set(ledger, row);
+  }
+  // Rounding: the lines add up to the taxable value exactly.
+  const rows = [...out.values()];
+  const diff = r2(b.taxable - rows.reduce((a, r) => a + r.amount, 0));
+  if (diff) rows[0].amount = r2(rows[0].amount + diff);
+  return rows;
+}
 
 export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambiguous?: string | null; ctx?: Ctx } = {}): Voucher {
   // Old reads of a credit note may carry minus amounts: the voucher works on positive amounts and flips the sides.
@@ -327,20 +358,31 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   if (opts.ambiguous) issues.push(opts.ambiguous);
   if (!known && !head.confirmed) issues.push(`The ledger "${head.expenseLedger}" is not confirmed in Tally.`);
 
-  // A bill billed to a branch GSTIN takes that branch's input GST ledgers (names ending "-<STATE>" in Tally).
+  // GST ledgers by rate, as the books do (IGST Input - 18%, CGST Input - 9% …). Checked in the books on 4 Dec 2026: a bill billed to a
+  // branch GSTIN (Amazon HR / KA / MH / TG) is booked on the same home ledgers and the plain Purchase-Expense type. A branch's own
+  // ledger ("-<STATE>") is used only when Tally has one.
+  const isCr = isCredit(b);
+  const gstRate = b.taxable > 0 ? Math.round(((b.igst + b.cgst + b.sgst) / b.taxable) * 100) : 0;
+  const byRate = (kind: 'igst' | 'cgst' | 'sgst') => {
+    const m = t?.byRate?.[kind];
+    if (!m) return undefined;
+    const want = kind === 'igst' ? gstRate : gstRate / 2;
+    return m[String(want)] ?? undefined;
+  };
   const branchState = b.billedToGstin && b.billedToGstin !== HOME_GSTIN && isOwnGstin(b.billedToGstin) ? (STATE_BY_CODE[b.billedToGstin.slice(0, 2)] ?? '').toUpperCase() : '';
   const bg = branchState ? t?.byState?.[branchState] : undefined;
-  const gIgst = branchState ? bg?.igst : t?.igst, gCgst = branchState ? bg?.cgst : t?.cgst, gSgst = branchState ? bg?.sgst : t?.sgst;
-  if (branchState && t && ((tax.kind === 'igst' && !gIgst) || (tax.kind === 'cgst-sgst' && (!gCgst || !gSgst)))) {
-    issues.push(`No ${STATE_BY_CODE[b.billedToGstin!.slice(0, 2)]} input GST ledger found in Tally. Pick the branch GST ledger.`);
-  }
+  const gIgst = bg?.igst ?? byRate('igst') ?? t?.igst, gCgst = bg?.cgst ?? byRate('cgst') ?? t?.cgst, gSgst = bg?.sgst ?? byRate('sgst') ?? t?.sgst;
   const expense = b.pastLedger?.ledger ?? head.expenseLedger;
   const lines: Line[] = [];
   const add = (side: Line['side'], key: string, kind: Line['kind'], ledger: string, amount: number) => {
     const name = o.ledgers?.[key]?.trim() || ledger;
     lines.push({ side, key, kind, ledger: name, suggested: ledger, amount: r2(amount) });
   };
-  add('Dr', 'expense', 'expense', expense, b.taxable);
+  // A bill with several fee lines (Amazon: storage, weight handling, pick and pack …) takes one expense ledger per kind of fee, as the
+  // books do. Each line goes to the party's past ledger with the most words in common, else the main expense ledger.
+  const split = splitItems(b, expense, opts.ctx?.known);
+  split.forEach((x, i) => add('Dr', i ? `expense-${i + 1}` : 'expense', 'expense', x.ledger, x.amount));
+  for (const x of split.filter((y) => y.unmatched.length)) issues.push(`No past ledger fits ${x.unmatched.map((u) => `"${u}"`).join(', ')}. It is put on ${x.ledger}. Check it.`);
   const printed = r2(b.igst + b.cgst + b.sgst);
   if (tax.kind === 'igst') add('Dr', 'igst', 'gst', gIgst ?? t?.igst ?? 'Input IGST', b.igst || printed);
   if (tax.kind === 'cgst-sgst') {
@@ -361,7 +403,8 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
     add('Cr', 'rcm-cgst-pay', 'rcm', t?.rcmCgstPayable ?? 'RCM CGST Payable', half);
     add('Cr', 'rcm-sgst-pay', 'rcm', t?.rcmSgstPayable ?? 'RCM SGST Payable', half);
   }
-  const tdsRule = o.tds !== undefined ? o.tds : head.tds ?? null;
+  // Credit notes carry no TDS (the books: Meta and Amazon debit notes have none).
+  const tdsRule = o.tds !== undefined ? o.tds : isCr ? null : head.tds ?? null;
   const tds = tdsRule ? { ...tdsRule, amount: r2(b.taxable * tdsRule.rate) } : null;
   if (tds) add('Cr', 'tds', 'tds', (o.tds === undefined ? b.learned?.tdsLedger : undefined) ?? t?.tds[tds.section] ?? `TDS Payable ${tds.section}`, tds.amount);
   const forwardGst = tax.kind === 'igst' || tax.kind === 'cgst-sgst' ? printed : 0;
@@ -388,13 +431,12 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
     for (const n of toCreate) issues.push(`The ledger "${n}" is not in Tally. Create it in Tally (see "Ledgers to create"), or pick another ledger.`);
   }
   // Voucher type: what the party used before, else the head's type for the branch, else the home type. Only types Tally has.
-  const suffix = branchSuffix(b.billedToGstin);
+  // Checked in the books (Oct–Nov 2026): every expense bill is "Purchase-Expense" (branch bills too), every credit note "Debit Note".
   const base = credit ? 'Debit Note' : 'Purchase-Expense';
   const wanted = o.voucherType?.trim();
-  const tries = wanted ? [wanted] : [credit ? b.learned?.creditType : b.learned?.voucherType, `${base}${suffix}`, base, credit ? 'Debit Note' : 'Purchase'].filter((x): x is string => !!x);
-  const vType = tries.map((t) => resolveType(t, opts.ctx?.types)).find((t): t is string => !!t) ?? tries[0];
+  const tries = wanted ? [wanted] : [credit ? b.learned?.creditType : b.learned?.voucherType, base].filter((x): x is string => !!x);
+  const vType = tries.map((t) => resolveType(t, opts.ctx?.types)).find((t): t is string => !!t) ?? tries[tries.length - 1];
   if (opts.ctx?.types?.length && !resolveType(vType, opts.ctx.types)) issues.push(`The voucher type "${vType}" is not in Tally. Pick a voucher type Tally has.`);
-  else if (suffix && !vType.toUpperCase().endsWith(suffix)) issues.push(`Tally has no ${base} voucher type for the ${suffix.slice(1)} branch. Check the voucher type.`);
 
   const status: VoucherStatus = b.exportedIn ? 'exported' : opts.duplicateOf ? 'skip'
     : opts.ambiguous || b.confidence < 0.9 ? 'ambiguous' : issues.length ? 'check' : 'review';
