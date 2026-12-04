@@ -22,7 +22,7 @@ const h = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Reque
   });
 };
 
-export const HEAD_IDS = ['amazon', 'flipkart', 'blinkit', 'meta', 'google', 'snapmint', 'easebuzz', 'shiprocket', 'porter', 'shopflo', 'other'];
+export const HEAD_IDS = ['amazon', 'flipkart', 'blinkit', 'meta', 'google', 'snapmint', 'easebuzz', 'shiprocket', 'delhivery', 'porter', 'shopflo', 'other'];
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const SAFE = /^[a-z0-9-]{4,80}$/;
 const IMAGE = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -31,7 +31,7 @@ const MAX_FILE = 30 * 1024 * 1024; // base64 chars (≈ 22 MB file)
 // (2) a PDF with a text layer is read from its text by a small model; (3) a scan or photo goes to a mid model, never the default Opus.
 const READ_TEXT_MODEL = process.env.EXPENSE_READ_TEXT_MODEL || 'claude-haiku-5-5';
 const READ_IMAGE_MODEL = process.env.EXPENSE_READ_MODEL || 'claude-sonnet-5-5';
-const READ_CACHE_VERSION = 1;
+const READ_CACHE_VERSION = 2; // 2: credit notes + one item per document (4 Dec 2026)
 const BOOK_MONTHS = 12;
 
 async function books() {

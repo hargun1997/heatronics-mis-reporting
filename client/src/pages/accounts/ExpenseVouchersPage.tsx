@@ -20,7 +20,7 @@ import { confirmDialog, toast } from '../../components/ui/feedback';
 import { dayLabel, inrFull, inrShort } from '../../utils/money';
 import { loadXlsx } from '../../utils/xlsxLazy';
 import {
-  balanced, buildVouchers, checkSteps, gstOf, HEADS, headSums, ledgerMoves, sampleBills,
+  balanced, buildVouchers, isCredit, checkSteps, gstOf, HEADS, headSums, ledgerMoves, sampleBills,
   mergeOverride, SETTLE_WORDS, stateOf, TAX_WORDS, type Bill, type Ctx, type Head, type OverrideChange, type Voucher, type VoucherStatus,
 } from '../../data/expenseVouchers/model';
 import { checkGuide, exportable, tallyXml } from '../../data/expenseVouchers/exports';
@@ -269,6 +269,8 @@ function VoucherDrawer({ v, left, ledgers, voucherTypes, onClose, onAccept, onUn
           </div>
           <p className="mt-3 flex justify-between text-sm"><span className="text-slate-600">Bill total · {SETTLE_WORDS[v.head.settle]}</span><span className="font-semibold tabular-nums">{inrFull(b.total)}</span></p>
           <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800"><span className="font-semibold">{TAX_WORDS[v.tax.kind]}: </span>{v.tax.why}</p>
+          {isCredit(b) && <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800"><span className="font-semibold">Credit note: </span>it lowers the expense{b.againstBill ? ` of bill ${b.againstBill}` : ''}. The voucher is a Debit Note.</p>}
+          {b.notes && b.confidence >= 0.9 && <p className="mt-2 text-xs text-slate-600">Reader note: {b.notes}</p>}
         </Panel>
       </div>
     </Drawer>
@@ -632,7 +634,7 @@ export function ExpenseVouchersPage() {
                         { key: 'bill', label: 'Bill', main: true, cell: (v) => <span><span className="block font-medium text-slate-900">{v.bill.supplier}</span><span className="font-mono text-xs text-slate-600">{v.bill.billNo || 'No bill number'}</span></span> },
                         { key: 'type', label: 'Voucher type', quiet: true, wideOnly: true, cell: (v) => <span><span className="block">{v.voucherType}</span><span className="text-xs text-slate-500">{v.head.label}{v.bill.override ? ' · changed' : ''}</span></span> },
                         { key: 'tax', label: 'Tax', cell: (v) => <StatusPill size="sm" toneName={TAX_TONE[v.tax.kind]}>{TAX_WORDS[v.tax.kind]}</StatusPill> },
-                        { key: 'taxable', label: 'Taxable (₹)', num: true, cell: (v) => inrFull(v.bill.taxable) },
+                        { key: 'taxable', label: 'Taxable (₹)', num: true, cell: (v) => (isCredit(v.bill) ? `−${inrFull(v.bill.taxable)}` : inrFull(v.bill.taxable)) },
                         { key: 'gst', label: 'GST (₹)', num: true, cell: (v) => inrFull(gstOf(v.bill)) },
                         { key: 'tds', label: 'TDS (₹)', num: true, wideOnly: true, cell: (v) => (v.tds ? inrFull(v.tds.amount) : '–') },
                         { key: 'status', label: 'Status', emph: true, cell: (v) => <StatusPill size="sm" toneName={STATUS[v.status].tone} dot>{STATUS[v.status].word}</StatusPill> },

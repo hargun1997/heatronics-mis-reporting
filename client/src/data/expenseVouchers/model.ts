@@ -40,12 +40,13 @@ export interface Head {
 export const HEADS: Head[] = [
   { id: 'amazon', label: 'Amazon', files: 'Fee and Ads invoices', partyLedger: 'Amazon Expenses (Creditors)', expenseLedger: 'Amazon Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Expenses (Creditors)', expenseLedger: 'Flipkart Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: false },
-  { id: 'blinkit', label: 'Blinkit', files: 'Ads and service invoices', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Ads', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: false },
+  { id: 'blinkit', label: 'Blinkit', files: 'Ads and service tax invoices (PDF). Payout Excel files are not bills', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Ads', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: false },
   { id: 'meta', label: 'Meta ads', files: 'Monthly ad invoices', partyLedger: 'Facebook India Online Services', expenseLedger: 'Facebook Ads', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, confirmed: false },
   { id: 'google', label: 'Google ads', files: 'Monthly ad invoices', partyLedger: 'Google India Private Limited', expenseLedger: 'Google Ads', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, confirmed: false },
   { id: 'snapmint', label: 'Snapmint', files: 'Commission invoice', partyLedger: 'Snapmint Collection', expenseLedger: 'Snapmint Charges', settle: 'collection', tds: { section: '194H', rate: 0.02 }, confirmed: true },
   { id: 'easebuzz', label: 'Easebuzz', files: 'MDR invoice', partyLedger: 'Easebuzz Collection', expenseLedger: 'Payment Gateway Charges', settle: 'collection', confirmed: true },
   { id: 'shiprocket', label: 'Shiprocket', files: 'Freight invoices', partyLedger: 'ShipRocket Collection A/C', expenseLedger: 'Freight Outward - Shiprocket', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'delhivery', label: 'Delhivery', files: 'Freight invoices', partyLedger: 'Delhivery Limited', expenseLedger: 'Freight Outward - Delhivery', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: false },
   { id: 'porter', label: 'Porter', files: 'Trip invoices', partyLedger: 'Porter (SmartShift Logistics)', expenseLedger: 'Freight Outward - Porter/Transport', settle: 'wallet', rcm: true, confirmed: true },
   { id: 'shopflo', label: 'Shopflo', files: 'Monthly invoice', partyLedger: 'Shopflo', expenseLedger: 'Operations Platform Subscriptions', settle: 'creditor', tds: { section: '194J', rate: 0.02 }, confirmed: false },
   { id: 'other', label: 'Other bills', files: 'Any other expense bill', partyLedger: 'Read from the bill', expenseLedger: 'Picked from past vouchers', settle: 'creditor', confirmed: false },
@@ -94,7 +95,20 @@ export interface Bill {
   override?: Override;
   /** This bill is in an XML file already downloaded for import. It stays out of the next file. */
   exportedIn?: { id: string; at: string };
+  /** A credit note / credit memo (fee reversal, refund). Amounts are positive; the voucher lowers the expense. */
+  credit?: boolean;
+  /** The invoice a credit note reverses, when printed. */
+  againstBill?: string;
 }
+
+/**
+ * Is this a credit note? The reader sets `credit`. Bills read before 4 Dec 2026 carry no flag: an Amazon number with "-C-"
+ * (KA-C-27-…), minus amounts, or a reader note that names a credit note / memo also count.
+ */
+export const isCredit = (b: Bill) => b.credit === true
+  || b.total < 0 || b.taxable < 0
+  || (b.headId === 'amazon' && /^[A-Z]{2}-C-\d/.test(b.billNo))
+  || /credit (note|memo)/i.test(b.notes ?? '');
 
 /** Hand changes to one voucher. `ledgers` is keyed by the line key (expense, igst, cgst, sgst, rcm-*, tds, party). */
 export interface Override {
@@ -136,7 +150,7 @@ export const tdsChoiceId = (t: { section: string; rate: number } | null) =>
   !t ? 'none' : TDS_CHOICES.find((c) => c.tds && c.tds.section === t.section && Math.abs(c.tds.rate - t.rate) < 1e-9)?.id ?? 'none';
 
 /** Voucher types offered on the page, before the ones Tally has. */
-export const DEFAULT_VOUCHER_TYPES = ['Purchase-Services', 'Purchase-Expense', 'Purchase-Capital', 'Journal'];
+export const DEFAULT_VOUCHER_TYPES = ['Purchase-Services', 'Purchase-Expense', 'Purchase-Capital', 'Debit Note', 'Journal'];
 export interface Learned {
   partyLedger?: string;
   partyHow?: 'gstin' | 'name';
@@ -152,6 +166,8 @@ export interface TaxLedgers {
   rcmIgst?: string; rcmCgst?: string; rcmSgst?: string;
   rcmIgstPayable?: string; rcmCgstPayable?: string; rcmSgstPayable?: string;
   tds: Record<string, string>;
+  /** Input GST ledgers of a branch GSTIN, by state in capitals. */
+  byState?: Record<string, { igst?: string; cgst?: string; sgst?: string }>;
 }
 export interface Ctx { tax?: TaxLedgers; known?: Set<string> }
 
@@ -184,7 +200,6 @@ export function detectTax(b: Bill, head: Head): TaxCall {
   if (!b.billedToGstin) { if (!b.foreign) issues.push('The bill shows no Heatronics GSTIN. Check that it is billed to us.'); }
   else if (!GSTIN_RE.test(b.billedToGstin)) issues.push('The Heatronics GSTIN on the bill is not valid. Ask for a new bill.');
   else if (!isOwnGstin(b.billedToGstin)) issues.push('The bill is billed to a GSTIN that is not ours. Ask for a new bill.');
-  else if (b.billedToGstin !== HOME_GSTIN) issues.push(`The bill is billed to the ${stateOf(b.billedToGstin)} GSTIN. Use that branch voucher type.`);
   const buyerState = buyer.slice(0, 2);
 
   if (b.foreign) {
@@ -205,14 +220,15 @@ export function detectTax(b: Bill, head: Head): TaxCall {
     return { kind: 'none', rate: 0, why: 'The bill charges no GST.', issues };
   }
   const rate = b.taxable > 0 ? Math.round((printed / b.taxable) * 100) / 100 : 0;
-  if (![0.05, 0.12, 0.18, 0.28].includes(rate)) issues.push(`GST is ${Math.round(rate * 1000) / 10}% of the taxable value. Check the amounts.`);
+  if (b.taxable >= 10 && ![0.05, 0.12, 0.18, 0.28].includes(rate)) issues.push(`GST is ${Math.round(rate * 1000) / 10}% of the taxable value. Check the amounts.`);
   if (same && b.igst > 0) issues.push('Supplier and Heatronics are in the same state, but the bill charges IGST. Ask for a new bill.');
   if (!same && b.cgst + b.sgst > 0) issues.push('Supplier and Heatronics are in different states, but the bill charges CGST + SGST. Ask for a new bill.');
   if (Math.abs(b.taxable + printed - b.total) > 1) issues.push('Taxable + GST is not equal to the bill total. Check the amounts.');
   const kind: TaxKind = b.igst > 0 ? 'igst' : 'cgst-sgst';
+  const us = buyer !== HOME_GSTIN && isOwnGstin(buyer) ? `our ${STATE_BY_CODE[buyerState] ?? buyerState} branch` : 'us';
   const why = same
-    ? `Supplier in ${stateOf(b.supplierGstin)}, same state as us. CGST + SGST.`
-    : `Supplier in ${stateOf(b.supplierGstin)}, we are in ${STATE_BY_CODE[buyerState] ?? buyerState}. IGST.`;
+    ? `Supplier in ${stateOf(b.supplierGstin)}, same state as ${us}. CGST + SGST.`
+    : `Supplier in ${stateOf(b.supplierGstin)}, billed to ${us} in ${STATE_BY_CODE[buyerState] ?? buyerState}. IGST.`;
   return { kind, rate, why, issues };
 }
 
@@ -248,6 +264,11 @@ const branchSuffix = (gstin: string | null) => {
 };
 
 export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ctx?: Ctx } = {}): Voucher {
+  // Old reads of a credit note may carry minus amounts: the voucher works on positive amounts and flips the sides.
+  if (b.total < 0 || b.taxable < 0) {
+    const a = Math.abs;
+    b = { ...b, taxable: a(b.taxable), igst: a(b.igst), cgst: a(b.cgst), sgst: a(b.sgst), total: a(b.total), credit: true };
+  }
   const head = headById(b.headId);
   const o = b.override ?? {};
   const found = detectTax(b, head);
@@ -263,10 +284,17 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ctx?:
   if (!b.billNo) issues.push('The bill number is not read. Type it from the bill.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date)) issues.push('The bill date is not read. Type it from the bill.');
   if (b.confidence < 0.8) issues.push('The reader is not sure of some values. Compare them with the bill.');
-  if (b.notes) issues.push(`Reader note: ${b.notes}`);
+  if (b.notes && b.confidence < 0.9) issues.push(`Reader note: ${b.notes}`);
   if (opts.duplicateOf) issues.push(`This bill number is already booked (${opts.duplicateOf}). Do not book it again.`);
   if (!known && !head.confirmed) issues.push(`The ledger "${head.expenseLedger}" is not confirmed in Tally.`);
 
+  // A bill billed to a branch GSTIN takes that branch's input GST ledgers (names ending "-<STATE>" in Tally).
+  const branchState = b.billedToGstin && b.billedToGstin !== HOME_GSTIN && isOwnGstin(b.billedToGstin) ? (STATE_BY_CODE[b.billedToGstin.slice(0, 2)] ?? '').toUpperCase() : '';
+  const bg = branchState ? t?.byState?.[branchState] : undefined;
+  const gIgst = branchState ? bg?.igst : t?.igst, gCgst = branchState ? bg?.cgst : t?.cgst, gSgst = branchState ? bg?.sgst : t?.sgst;
+  if (branchState && t && ((tax.kind === 'igst' && !gIgst) || (tax.kind === 'cgst-sgst' && (!gCgst || !gSgst)))) {
+    issues.push(`No ${STATE_BY_CODE[b.billedToGstin!.slice(0, 2)]} input GST ledger found in Tally. Pick the branch GST ledger.`);
+  }
   const expense = b.pastLedger?.ledger ?? head.expenseLedger;
   const lines: Line[] = [];
   const add = (side: Line['side'], key: string, kind: Line['kind'], ledger: string, amount: number) => {
@@ -275,12 +303,12 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ctx?:
   };
   add('Dr', 'expense', 'expense', expense, b.taxable);
   const printed = r2(b.igst + b.cgst + b.sgst);
-  if (tax.kind === 'igst') add('Dr', 'igst', 'gst', t?.igst ?? 'Input IGST', b.igst || printed);
+  if (tax.kind === 'igst') add('Dr', 'igst', 'gst', gIgst ?? t?.igst ?? 'Input IGST', b.igst || printed);
   if (tax.kind === 'cgst-sgst') {
     const c = b.cgst + b.sgst ? b.cgst : printed / 2;
     const sg = b.cgst + b.sgst ? b.sgst : printed / 2;
-    add('Dr', 'cgst', 'gst', t?.cgst ?? 'Input CGST', c);
-    add('Dr', 'sgst', 'gst', t?.sgst ?? 'Input SGST', sg);
+    add('Dr', 'cgst', 'gst', gCgst ?? t?.cgst ?? 'Input CGST', c);
+    add('Dr', 'sgst', 'gst', gSgst ?? t?.sgst ?? 'Input SGST', sg);
   }
   if (tax.kind === 'rcm-igst') {
     const x = r2(b.taxable * tax.rate);
@@ -305,6 +333,9 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ctx?:
     ? head.partyLedger
     : b.learned?.partyLedger ?? (head.id === 'other' ? b.supplier : head.partyLedger);
   add('Cr', 'party', 'party', partyLedger, party);
+  // A credit note reverses the bill: every line goes to the other side (Debit Note voucher).
+  const credit = isCredit(b);
+  if (credit) for (const l of lines) l.side = l.side === 'Dr' ? 'Cr' : 'Dr';
 
   if (known) {
     const missing = [...new Set(lines.map((l) => l.ledger).filter((n) => !known.has(n)))];
@@ -316,13 +347,15 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ctx?:
     id: b.id,
     bill: b,
     head,
-    voucherType: o.voucherType?.trim() || `Purchase-Services${branchSuffix(b.billedToGstin)}`,
+    voucherType: o.voucherType?.trim() || `${credit ? 'Debit Note' : 'Purchase-Services'}${branchSuffix(b.billedToGstin)}`,
     tax,
     tds,
     lines,
     status,
     issues,
-    narration: o.narration?.trim() || `${b.supplier} bill ${b.billNo} dated ${b.date}. ${SETTLE_WORDS[head.settle]}. Read from ${b.file}.`,
+    narration: o.narration?.trim() || (credit
+      ? `${b.supplier} credit note ${b.billNo} dated ${b.date}${b.againstBill ? ` against bill ${b.againstBill}` : ''}. Read from ${b.file}.`
+      : `${b.supplier} bill ${b.billNo} dated ${b.date}. ${SETTLE_WORDS[head.settle]}. Read from ${b.file}.`),
   };
 }
 
@@ -359,6 +392,8 @@ export function ledgerMoves(vs: Voucher[]): LedgerMove[] {
   return [...m.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || b.dr + b.cr - (a.dr + a.cr));
 }
 
+/** Credit notes count as minus in the totals. */
+const sign = (v: Voucher) => (isCredit(v.bill) ? -1 : 1);
 export interface HeadSum { head: Head; bills: number; taxable: number; gst: number; tds: number; total: number; check: number }
 export function headSums(vs: Voucher[]): HeadSum[] {
   return HEADS.map((head) => {
@@ -366,10 +401,10 @@ export function headSums(vs: Voucher[]): HeadSum[] {
     return {
       head,
       bills: mine.length,
-      taxable: r2(mine.reduce((a, v) => a + v.bill.taxable, 0)),
-      gst: r2(mine.reduce((a, v) => a + gstOf(v.bill), 0)),
-      tds: r2(mine.reduce((a, v) => a + (v.tds?.amount ?? 0), 0)),
-      total: r2(mine.reduce((a, v) => a + v.bill.total, 0)),
+      taxable: r2(mine.reduce((a, v) => a + sign(v) * v.bill.taxable, 0)),
+      gst: r2(mine.reduce((a, v) => a + sign(v) * gstOf(v.bill), 0)),
+      tds: r2(mine.reduce((a, v) => a + sign(v) * (v.tds?.amount ?? 0), 0)),
+      total: r2(mine.reduce((a, v) => a + sign(v) * v.bill.total, 0)),
       check: mine.filter((v) => v.status === 'check').length,
     };
   }).filter((s) => s.bills > 0);

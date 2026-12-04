@@ -107,3 +107,35 @@ test('a bill already in a downloaded XML is "In XML" and stays out of the next X
   vs[0] = { ...vs[0], status: 'ready' };
   assert.deepEqual(exportable(vs).map((v) => v.id), ['a']);
 });
+
+// --- 4 Dec 2026: credit notes, branch bills, reader notes (synthetic) ---------------------------------------------------------
+test('a credit note is a Debit Note with every line on the other side', () => {
+  const v = buildVoucher(bill({ headId: 'amazon', billNo: 'KA-C-27-1000001', supplierGstin: '29AAICA3918J1ZE', credit: true, againstBill: 'KA-2627-1' }));
+  assert.equal(v.voucherType, 'Debit Note');
+  assert.equal(v.lines.find((l) => l.kind === 'party')?.side, 'Dr');
+  assert.equal(v.lines.find((l) => l.kind === 'expense')?.side, 'Cr');
+  assert.ok(balanced(v));
+  // Old reads: an Amazon "-C-" number or minus amounts count as a credit note too.
+  assert.equal(buildVoucher(bill({ headId: 'amazon', billNo: 'HR-C-27-48483' })).voucherType, 'Debit Note');
+  const neg = buildVoucher(bill({ taxable: -1000, igst: -180, total: -1180 }));
+  assert.equal(neg.voucherType, 'Debit Note');
+  assert.ok(neg.lines.every((l) => l.amount >= 0));
+  assert.match(tallyXml([{ ...buildVoucher(bill({ credit: true, againstBill: 'INV-9' })), status: 'ready' }]), /<NAME>INV-9<\/NAME><BILLTYPE>Agst Ref<\/BILLTYPE>/);
+});
+
+test('a bill billed to a branch GSTIN is not a problem; it takes the branch voucher type and GST ledgers', () => {
+  const b = bill({ supplierGstin: '06AAICA3918J1ZM', billedToGstin: '06AAGCH6109J1ZK', igst: 0, cgst: 90, sgst: 90 });
+  const ctx = { tax: { cgst: 'Input CGST', sgst: 'Input SGST', tds: {}, byState: { HARYANA: { cgst: 'CGST Input-Haryana', sgst: 'SGST Input-Haryana' } } } };
+  const v = buildVoucher(b, { ctx });
+  assert.equal(v.voucherType, 'Purchase-Services-HARYANA');
+  assert.equal(v.tax.kind, 'cgst-sgst');
+  assert.ok(!v.issues.some((i) => /branch voucher type/.test(i)));
+  assert.deepEqual(v.lines.filter((l) => l.kind === 'gst').map((l) => l.ledger), ['CGST Input-Haryana', 'SGST Input-Haryana']);
+  const none = buildVoucher(b, { ctx: { tax: { tds: {} } } });
+  assert.ok(none.issues.some((i) => /No Haryana input GST ledger/.test(i)));
+});
+
+test('a reader note sends a voucher to Check only when the reader is unsure', () => {
+  assert.equal(buildVoucher(bill({ notes: 'Clear bill.', confidence: 0.95 })).issues.some((i) => /Reader note/.test(i)), false);
+  assert.equal(buildVoucher(bill({ notes: 'Blurred total.', confidence: 0.7 })).issues.some((i) => /Reader note/.test(i)), true);
+});

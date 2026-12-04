@@ -916,3 +916,9 @@ bills, ₹, time, failed + Try again) and Approve / Download stay shut until eve
 reuses the stored answer for the same file (`expense-vouchers/read-cache/<sha256>`), reads a PDF with a text layer from its text
 (`client/src/utils/pdfText.ts`, pdf.js in the browser) with `claude-haiku-5-5` (`EXPENSE_READ_TEXT_MODEL`), and scans / photos with
 `claude-sonnet-5-5` (`EXPENSE_READ_MODEL`), never the default Opus. The original file is always kept.
+**Bill reading fixes (4 Dec 2026, November files):** credit notes (Amazon "-C-" numbers, Meta credit memos, minus amounts, reader
+`docType` credit note) = `Bill.credit` / `isCredit` → Debit Note voucher, every line on the other side, Agst Ref the original bill
+(`againstBill`), minus in head totals; the same number on more pages of ONE file = one bill (`normaliseRead`); a branch-GSTIN bill is
+not a problem (branch voucher type + branch input GST ledgers `TaxLedgers.byState`, names ending "-<STATE>"; none found = Check); a
+reader note sends a voucher to Check only below confidence 0.9; GST % check skipped under ₹10 taxable; Delhivery head added; Blinkit
+payout Excel files are not bills (PDF tax invoices only). Read cache version 2 (old answers are read again once).

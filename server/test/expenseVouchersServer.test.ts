@@ -97,3 +97,25 @@ test('a ledger not in Tally sends the voucher to Check', () => {
   assert.equal(v.status, 'check');
   assert.ok(v.issues.some((i) => i.includes('not in Tally')));
 });
+
+test('reader: one item per document in a file, and credit notes with positive amounts', () => {
+  const raw = { bills: [
+    { page: 1, docType: 'credit note', vendor: 'Meta', invoiceNo: 'ADS605-1', invoiceDate: '2026-11-01', taxable: -0.04, igst: -0.01, total: -0.05, originalInvoiceNo: '605-9', confidence: 0.9 },
+    { page: 2, docType: 'credit note', vendor: 'Meta', invoiceNo: 'ADS605-1', invoiceDate: '2026-11-01', taxable: 8085, total: 8085, confidence: 0.9 },
+    { page: 4, docType: 'tax invoice', vendor: 'Meta', invoiceNo: '605-2', invoiceDate: '2026-11-02', taxable: 100, igst: 18, total: 118, confidence: 0.95 },
+  ] };
+  const out = normaliseRead(raw, { headId: 'meta', file: 'f.pdf', idPrefix: 'x' });
+  assert.equal(out.length, 2);
+  assert.equal(out[0].credit, true);
+  assert.equal(out[0].againstBill, '605-9');
+  assert.equal(out[0].total, 0.05);
+  assert.match(out[0].notes ?? '', /same number ADS605-1/);
+  assert.equal(out[1].credit, undefined);
+});
+
+test('tax ledgers: branch GST ledgers go by state; home picks skip them', () => {
+  const led = (name: string, dutyHead: string) => ({ name, group: 'Duties & Taxes', primary: 'Duties & Taxes', dutyHead }) as never;
+  const t = taxLedgers({ ledgers: [led('Input CGST', 'CGST'), led('Input SGST', 'SGST'), led('CGST Input-Haryana', 'CGST'), led('SGST Input-Haryana', 'SGST')] }, []);
+  assert.equal(t.cgst, 'Input CGST');
+  assert.deepEqual(t.byState?.HARYANA, { cgst: 'CGST Input-Haryana', sgst: 'SGST Input-Haryana' });
+});

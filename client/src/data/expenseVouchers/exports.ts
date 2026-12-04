@@ -6,7 +6,7 @@
 // 2. Check guide (sheets as rows): what the books must show after the import.
 // Pure. Tested in server/test/expenseVouchers.test.ts.
 import {
-  balanced, checkSteps, crTotal, drTotal, gstOf, headSums, ledgerMoves, TAX_WORDS, type Voucher,
+  balanced, checkSteps, crTotal, drTotal, gstOf, headSums, isCredit, ledgerMoves, TAX_WORDS, type Voucher,
 } from './model';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
@@ -24,8 +24,10 @@ export function voucherXml(v: Voucher): string {
   const party = v.lines.find((l) => l.kind === 'party');
   const rows = v.lines.map((l) => {
     const dr = l.side === 'Dr';
+    // A credit note settles the bill it reverses (Agst Ref) when the reader found it; else it is its own New Ref.
+    const agst = isCredit(v.bill) && v.bill.againstBill;
     const bill = l.kind === 'party'
-      ? `<BILLALLOCATIONS.LIST><NAME>${esc(v.bill.billNo)}</NAME><BILLTYPE>New Ref</BILLTYPE><AMOUNT>${amt(l.amount)}</AMOUNT></BILLALLOCATIONS.LIST>`
+      ? `<BILLALLOCATIONS.LIST><NAME>${esc(agst || v.bill.billNo)}</NAME><BILLTYPE>${agst ? 'Agst Ref' : 'New Ref'}</BILLTYPE><AMOUNT>${amt(dr ? -l.amount : l.amount)}</AMOUNT></BILLALLOCATIONS.LIST>`
       : '';
     return `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${esc(l.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${dr ? 'Yes' : 'No'}</ISDEEMEDPOSITIVE>`
       + `<ISPARTYLEDGER>${l.kind === 'party' ? 'Yes' : 'No'}</ISPARTYLEDGER><AMOUNT>${amt(dr ? -l.amount : l.amount)}</AMOUNT>${bill}</ALLLEDGERENTRIES.LIST>`;
