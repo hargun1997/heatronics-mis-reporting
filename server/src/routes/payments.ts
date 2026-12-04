@@ -9,11 +9,14 @@
 //   GET  /api/payments/batches           → {batches: summaries}
 //   GET  /api/payments/batches/:id       → one batch
 //   POST /api/payments/batches {…}       → saved batch
+//   POST /api/payments/payees/add {payees: NewPayee[], from?}  → new payees kept as "Pending registration" (salary page, New payees tab)
+//   POST /api/payments/payees/sent {ids}  → those pending payees marked "Sent to ICICI" (after the Bene_Reg file is downloaded)
+// A CIB payee upload (PUT) keeps the pending payees whose account it does not hold yet (mergeUpload).
 // Account numbers are never logged (errors carry only counts / field names).
 // ----------------------------------------------------------------------------
 
 import { Router, type Request } from 'express';
-import { readJson, writeJson } from '../ingest/objectStore.js';
+import { readJson, updateJson, writeJson } from '../ingest/objectStore.js';
 
 const PAYEES_KEY = 'payments/payees';
 const INDEX_KEY = 'payments/batches-index';
@@ -27,7 +30,14 @@ const PAYEE_ACC = /^[A-Z0-9]{6,20}$/; // some banks' accounts hold letters
 const IFSC = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 const ID = /^PB\d{6}[A-Z0-9]{4}$/;
 
-export interface StoredPayee { id: string; name: string; shortName: string; bankType: string; account: string; ifsc: string | null; status: string; activatedAt: string }
+export interface StoredPayee {
+  id: string; name: string; shortName: string; bankType: string; account: string; ifsc: string | null; status: string; activatedAt: string;
+  /** Only on payees added here (not yet in a CIB export): for the Bene_Reg file. */
+  email?: string; mobile?: string; addedAt?: string; addedBy?: string; from?: string; sentAt?: string;
+}
+export const PENDING = 'Pending registration';
+export const SENT = 'Sent to ICICI';
+export const isPendingPayee = (p: Pick<StoredPayee, 'status'>) => p.status === PENDING || p.status === SENT;
 export interface StoredPayeeList { payees: StoredPayee[]; savedAt: string; fileName: string; by?: string; byVerified?: boolean }
 export interface StoredBatchRow { payeeId: string; name: string; account: string; ifsc: string | null; amountPaise: number; mode: string; remark: string }
 export interface StoredBatch {
@@ -92,6 +102,63 @@ export function cleanBatch(body: unknown, saved: StoredPayee[], who: { by: strin
   };
 }
 
+const MOBILE = /^[6-9]\d{9}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const NICK = /^[A-Za-z0-9 ]{1,20}$/;
+const nickOf = (name: string) => name.replace(/[^A-Za-z0-9 ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20).trim();
+
+/** New payees typed on a page → added to the saved list as "Pending registration". A payee whose account the list
+ *  already holds is not added again (counted in `already`). Throws a message without any account number. */
+export function addPayees(saved: StoredPayee[], body: unknown, who: { by: string }, now = new Date()): { payees: StoredPayee[]; added: StoredPayee[]; already: number } {
+  const b = (body ?? {}) as { payees?: unknown; from?: unknown };
+  if (!Array.isArray(b.payees) || !b.payees.length) throw new Error('No payees');
+  if (b.payees.length > 500) throw new Error('At most 500 payees at a time');
+  const from = str(b.from, 40);
+  const have = new Set(saved.map((p) => p.account));
+  const added: StoredPayee[] = [];
+  let already = 0;
+  (b.payees as Record<string, unknown>[]).forEach((raw, i) => {
+    const name = str(raw?.name, 70);
+    const account = str(raw?.account, 20).replace(/[\s-]/g, '');
+    const ifsc = str(raw?.ifsc, 11).replace(/\s/g, '').toUpperCase();
+    const nick = str(raw?.nick, 20) || nickOf(name);
+    const email = str(raw?.email, 120);
+    const mobile = str(raw?.mobile, 14).replace(/[\s-]/g, '').replace(/^(\+91|91)(?=\d{10}$)/, '');
+    if (!name) throw new Error(`Row ${i + 1}: name is missing`);
+    if (!ACC.test(account)) throw new Error(`Row ${i + 1}: account no must be 6–20 digits`);
+    if (!IFSC.test(ifsc)) throw new Error(`Row ${i + 1}: IFSC looks wrong`);
+    if (!NICK.test(nick)) throw new Error(`Row ${i + 1}: nick name: letters and numbers only, up to 20`);
+    if (email && !EMAIL.test(email)) throw new Error(`Row ${i + 1}: email looks wrong`);
+    if (mobile && !MOBILE.test(mobile)) throw new Error(`Row ${i + 1}: mobile must be 10 digits`);
+    if (have.has(account)) { already++; return; }
+    have.add(account);
+    added.push({
+      id: `new|${account}|${ifsc}`, name, shortName: nick, bankType: ifsc.startsWith('ICIC') ? 'ICICI Bank' : 'Other Bank', account, ifsc,
+      status: PENDING, activatedAt: '', ...(email ? { email } : {}), ...(mobile ? { mobile } : {}),
+      addedAt: now.toISOString(), addedBy: who.by, ...(from ? { from } : {}),
+    });
+  });
+  return { payees: [...saved, ...added], added, already };
+}
+
+/** A fresh CIB payee list replaces the saved one, but keeps the pending payees CIB does not hold yet. */
+export function mergeUpload(old: StoredPayee[], fresh: StoredPayee[]): StoredPayee[] {
+  const inCib = new Set(fresh.map((p) => p.account));
+  return [...fresh, ...old.filter((p) => isPendingPayee(p) && !inCib.has(p.account))];
+}
+
+/** Pending payees in the Bene_Reg file just downloaded → "Sent to ICICI". */
+export function markSent(saved: StoredPayee[], ids: unknown, now = new Date()): { payees: StoredPayee[]; marked: number } {
+  const want = new Set(Array.isArray(ids) ? ids.map((x) => str(x, 60)) : []);
+  let marked = 0;
+  const payees = saved.map((p) => {
+    if (!want.has(p.id) || p.status !== PENDING) return p;
+    marked++;
+    return { ...p, status: SENT, sentAt: now.toISOString() };
+  });
+  return { payees, marked };
+}
+
 export const summarise = ({ rows: _r, debitAccount, ...rest }: StoredBatch): BatchSummary => ({ ...rest, debitLast4: debitAccount.slice(-4) });
 
 function who(req: Request): { by: string; byVerified: boolean } {
@@ -118,10 +185,41 @@ router.put('/payees', async (req, res) => {
   try { clean = cleanPayees(req.body); } catch (e) { return fail(res, e); }
   try {
     const w = who(req);
-    const doc: StoredPayeeList = { ...clean, savedAt: new Date().toISOString(), by: w.by, byVerified: w.byVerified };
-    await writeJson(PAYEES_KEY, doc);
+    const doc = await updateJson<StoredPayeeList | null>(PAYEES_KEY, null, (cur) => ({
+      payees: mergeUpload(cur?.payees ?? [], clean.payees), fileName: clean.fileName, savedAt: new Date().toISOString(), by: w.by, byVerified: w.byVerified,
+    }));
     res.set('Cache-Control', 'no-store');
     res.json(doc);
+  } catch (e) { fail(res, e, 500); }
+});
+
+router.post('/payees/add', async (req, res) => {
+  try {
+    const w = who(req);
+    let out: ReturnType<typeof addPayees> | null = null;
+    let bad: unknown = null;
+    const doc = await updateJson<StoredPayeeList | null>(PAYEES_KEY, null, (cur) => {
+      try { out = addPayees(cur?.payees ?? [], req.body, w); } catch (e) { bad = e; return cur; }
+      return { payees: out.payees, fileName: cur?.fileName ?? '', savedAt: cur?.savedAt ?? '', by: cur?.by, byVerified: cur?.byVerified };
+    });
+    if (bad || !out) return fail(res, bad);
+    const r = out as ReturnType<typeof addPayees>;
+    res.set('Cache-Control', 'no-store');
+    res.json({ list: doc, added: r.added.length, already: r.already });
+  } catch (e) { fail(res, e, 500); }
+});
+
+router.post('/payees/sent', async (req, res) => {
+  try {
+    let marked = 0;
+    const doc = await updateJson<StoredPayeeList | null>(PAYEES_KEY, null, (cur) => {
+      if (!cur) return cur;
+      const r = markSent(cur.payees, (req.body as { ids?: unknown } | undefined)?.ids);
+      marked = r.marked;
+      return { ...cur, payees: r.payees };
+    });
+    res.set('Cache-Control', 'no-store');
+    res.json({ list: doc, marked });
   } catch (e) { fail(res, e, 500); }
 });
 

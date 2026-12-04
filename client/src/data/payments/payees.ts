@@ -13,7 +13,18 @@ export interface Payee {
   ifsc: string | null;
   status: string;
   activatedAt: string;
+  /** Only on payees added on a page and not yet in a CIB export (status Pending registration / Sent to ICICI). */
+  email?: string;
+  mobile?: string;
+  addedAt?: string;
+  addedBy?: string;
+  from?: string;
+  sentAt?: string;
 }
+export const PENDING = 'Pending registration';
+export const SENT = 'Sent to ICICI';
+/** Added here, waiting for ICICI: not payable until a CIB payee list shows it Active. */
+export const isPending = (p: Pick<Payee, 'status'>) => p.status === PENDING || p.status === SENT;
 export interface PayeeList {
   payees: Payee[];
   savedAt: string;
@@ -41,7 +52,7 @@ export const isIciciPayee = (p: { ifsc: string | null; bankType?: string }) =>
   (p.ifsc ?? '').startsWith('ICIC') || /icici/i.test(p.bankType ?? '');
 
 const norm = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
-const HEADERS: Record<keyof Omit<Payee, never>, string[]> = {
+const HEADERS: Record<'id' | 'name' | 'shortName' | 'bankType' | 'account' | 'ifsc' | 'status' | 'activatedAt', string[]> = {
   id: ['bene id'],
   name: ['bene name'],
   shortName: ['bene short name', 'bene nick name'],
@@ -163,6 +174,9 @@ export function parsePastedPayees(text: string): NewPayee[] {
       return p;
     });
 }
+
+/** A pending payee as a Bene_Reg row. */
+export const payeeToNew = (p: Payee): NewPayee => ({ name: p.name, nick: p.shortName, account: p.account, ifsc: p.ifsc ?? '', email: p.email ?? '', mobile: p.mobile ?? '' });
 
 /** Rows for the Bulk Payee Registration file (header + one row per payee, all text). */
 export function buildBeneRows(list: NewPayee[]): string[][] {

@@ -1,13 +1,19 @@
-// Step 2: type or paste new payees → checks → the Bulk Payee Registration file (Bene_Reg_Format).
+// Step 2: type or paste new payees → checks → save them on the payee list as "Pending registration" and / or download the Bulk
+// Payee Registration file (Bene_Reg_Format). Pending payees from any page (Salary vouchers → Pay too) are listed below with their file.
 import { useState, type ClipboardEvent } from 'react';
 import { BENE_REG_SHEET, NICK_MAX } from '../../data/payments/iciciFormats';
 import {
-  BLANK_NEW_PAYEE, autoNick, buildBeneRows, findExisting, isBlankNewPayee, maskAccount, parsePastedPayees, validateNewPayee,
-  type NewPayee, type Payee,
+  BLANK_NEW_PAYEE, PENDING, autoNick, buildBeneRows, findExisting, isBlankNewPayee, isPending, maskAccount, parsePastedPayees, payeeToNew, validateNewPayee,
+  type NewPayee, type Payee, type PayeeList,
 } from '../../data/payments/payees';
 import { XLSX_MIME, downloadBlob, textWorkbook, workbookBytes } from '../../data/payments/workbook';
 import { loadXlsx } from '../../utils/xlsxLazy';
-import { Note, btnPrimary, btnSecondary, input } from './shared';
+import { addPayees, markPayeesSent } from '../../data/payments/api';
+import { DataTable } from '../ui/DataTable';
+import { Button } from '../ui/Button';
+import { StatusPill } from '../ui/StatusPill';
+import { fmtWhen } from './util';
+import { Note, btnSecondary, input } from './shared';
 import { InfoTip, Panel } from '../ui/states';
 import { ScrollBox } from '../ui/phone';
 
@@ -20,7 +26,7 @@ const FIELDS: { k: keyof NewPayee; label: string; ph: string; mono?: boolean }[]
   { k: 'mobile', label: 'Mobile (optional)', ph: '10 digits', mono: true },
 ];
 
-export function NewPayeesSection({ saved }: { saved: Payee[] }) {
+export function NewPayeesSection({ saved, onList }: { saved: Payee[]; onList: (l: PayeeList) => void }) {
   const [rows, setRows] = useState<NewPayee[]>([{ ...BLANK_NEW_PAYEE }, { ...BLANK_NEW_PAYEE }, { ...BLANK_NEW_PAYEE }]);
   const [done, setDone] = useState('');
 
@@ -41,6 +47,24 @@ export function NewPayeesSection({ saved }: { saved: Payee[] }) {
   const checks = filled.map(({ r, i }) => ({ i, errors: validateNewPayee(r), existing: findExisting(r, saved) }));
   const errorRows = checks.filter((c) => c.errors.length).length;
   const dupRows = checks.filter((c) => c.existing).length;
+
+  const waiting = saved.filter(isPending);
+  const notSent = waiting.filter((p) => p.status === PENDING);
+
+  async function saveToList() {
+    try {
+      const r = await addPayees(filled.map(({ r: x }) => x), 'Bulk payments');
+      onList(r.list);
+      setRows([{ ...BLANK_NEW_PAYEE }, { ...BLANK_NEW_PAYEE }, { ...BLANK_NEW_PAYEE }]);
+      setDone(`${r.added} payee(s) saved as "${PENDING}".${r.already ? ` ${r.already} were on the list already.` : ''} Download their payee file below.`);
+    } catch (e) { setDone(e instanceof Error ? e.message : 'Not saved.'); }
+  }
+  async function downloadPending(list: Payee[], mark: boolean) {
+    await loadXlsx();
+    downloadBlob(workbookBytes(textWorkbook(buildBeneRows(list.map(payeeToNew)), BENE_REG_SHEET)), `Bene_Reg_Format-${new Date().toISOString().slice(0, 10)}.xlsx`, XLSX_MIME);
+    if (!mark) return;
+    try { const r = await markPayeesSent(list.map((p) => p.id)); if (r.list) onList(r.list); } catch { /* the file is downloaded; the mark is retried next time */ }
+  }
 
   async function download() {
     await loadXlsx();
@@ -106,12 +130,31 @@ export function NewPayeesSection({ saved }: { saved: Payee[] }) {
 
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className={btnSecondary} onClick={() => setRows((r) => [...r, { ...BLANK_NEW_PAYEE }])}>Add row</button>
-        <button type="button" className={btnPrimary} onClick={() => void download()} disabled={!filled.length || errorRows > 0}>Download payee file</button>
+        <Button variant="primary" onClick={() => void saveToList()} disabled={!filled.length || errorRows > 0 || dupRows > 0}>Save to the payee list</Button>
+        <button type="button" className={btnSecondary} onClick={() => void download()} disabled={!filled.length || errorRows > 0}>Download payee file only</button>
         <span className="text-sm text-slate-600">
           {filled.length} payee(s){errorRows ? <span className="text-red-700"> · {errorRows} to fix</span> : ''}{dupRows ? <span className="text-amber-700"> · {dupRows} already saved</span> : ''}
         </span>
       </div>
       {done && <Note tone="ok">{done}</Note>}
+      {waiting.length > 0 && (
+        <div className="space-y-2 border-t border-slate-200 pt-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-semibold text-slate-900">Waiting for ICICI · {waiting.length}</h3>
+            <InfoTip label="About these payees">Saved here, not yet Active in CIB. They are paid after you upload a CIB payee list that shows them Active.</InfoTip>
+            <span className="flex-1" />
+            <Button variant="primary" disabled={!notSent.length} onClick={() => void downloadPending(notSent, true)}>Download payee file ({notSent.length})</Button>
+            <Button onClick={() => void downloadPending(waiting, false)}>Download all again</Button>
+          </div>
+          <DataTable label="Payees waiting for ICICI" rows={waiting} rowKey={(p) => p.id} limit={10} minWidth={640} columns={[
+            { key: 'name', label: 'Name', main: true, cell: (p) => p.name },
+            { key: 'acc', label: 'Account', cell: (p) => <span className="font-mono">{maskAccount(p.account)}</span> },
+            { key: 'ifsc', label: 'IFSC', cell: (p) => <span className="font-mono">{p.ifsc}</span> },
+            { key: 'from', label: 'Added from', wideOnly: true, cell: (p) => `${p.from ?? ''}${p.addedAt ? ` · ${fmtWhen(p.addedAt)}` : ''}` },
+            { key: 'st', label: 'Status', cell: (p) => <StatusPill size="sm" toneName={p.status === PENDING ? 'warning' : 'info'} dot>{p.status}{p.sentAt ? ` · ${fmtWhen(p.sentAt)}` : ''}</StatusPill> },
+          ]} />
+        </div>
+      )}
     </div>
     </Panel>
   );

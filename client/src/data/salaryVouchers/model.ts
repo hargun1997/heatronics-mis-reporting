@@ -23,6 +23,9 @@ export interface Employee {
   advance: number;
   other: number;
   net: number;
+  /** Bank account and IFSC when the sheet has them (for the ICICI payee file and the salary payment file). */
+  account?: string;
+  ifsc?: string;
   file: string;
 }
 
@@ -37,11 +40,18 @@ const num = (v: Cell): number => {
 const norm = (c: Cell) => String(c ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/[._]/g, ' ').trim();
 
 type Col = keyof Omit<Employee, 'id' | 'file'>;
+/** A bank account cell as text: a number cell keeps every digit (no exponent), spaces and dashes dropped. */
+const accText = (v: Cell): string => {
+  if (typeof v === 'number' && Number.isFinite(v)) return Number.isInteger(v) ? BigInt(Math.round(v)).toString() : '';
+  return String(v ?? '').replace(/[\s-]/g, '').replace(/^'/, '').toUpperCase();
+};
 const EMPLOYER = /employer|\ber\b|company|mgmt|management|\(er\)/;
 /** Header words for each column. The first match wins; `not` keeps employer columns and totals out. */
 const COLS: { key: Col; re: RegExp; not?: RegExp }[] = [
   { key: 'code', re: /emp(loyee)? ?(code|id|no)|^e ?code$|^code$|^id$|staff ?(code|id)/ },
   { key: 'name', re: /name/, not: /father|husband|bank|branch/ },
+  { key: 'ifsc', re: /ifsc/ },
+  { key: 'account', re: /bank ?(a ?\/? ?c|acc|account)|^(a ?\/? ?c|acc(ount)?) ?(no|number|num)?$|account ?(no|number)/, not: /ifsc|\bpf\b|esi|uan|name|branch/ },
   { key: 'dept', re: /dep(t|artment)|division|location|unit|cost cent/ },
   { key: 'days', re: /paid days|payable days|present|days worked|^days$/ },
   { key: 'gross', re: /earned gross|gross earn|total earn|earned salary|gross ?(salary|pay)?$|^gross/, not: /rate|fixed|monthly ctc|^ctc/ },
@@ -83,6 +93,8 @@ export function parseSalarySheet(rows: Cell[][], file: string): SheetRead {
         gross: num(get('gross')), basic: num(get('basic')), pf: num(get('pf')), esi: num(get('esi')), tds: num(get('tds')),
         pt: num(get('pt')), advance: num(get('advance')), other: num(get('other')), net: num(get('net')),
       };
+      const acc = at.account === undefined ? '' : accText(get('account'));
+      const ifsc = at.ifsc === undefined ? '' : String(get('ifsc') ?? '').replace(/\s/g, '').toUpperCase();
       // Sheets with only one of gross / net: work out the other from the deductions.
       const ded = e.pf + e.esi + e.tds + e.pt + e.advance + e.other;
       if (!e.gross && e.net) e.gross = r2(e.net + ded);
@@ -91,7 +103,7 @@ export function parseSalarySheet(rows: Cell[][], file: string): SheetRead {
       const key = (e.code || name).toUpperCase();
       const n = (seen.get(key) ?? 0) + 1;
       seen.set(key, n);
-      out.push({ id: `e-${key.replace(/[^A-Z0-9]+/g, '-')}${n > 1 ? `-${n}` : ''}`, ...e, file });
+      out.push({ id: `e-${key.replace(/[^A-Z0-9]+/g, '-')}${n > 1 ? `-${n}` : ''}`, ...e, ...(acc ? { account: acc } : {}), ...(ifsc ? { ifsc } : {}), file });
     }
     const cols = Object.fromEntries(Object.entries(at).map(([k, j]) => [k, String(rows[i][j as number] ?? '')])) as SheetRead['cols'];
     return { rows: out, skipped, cols };
