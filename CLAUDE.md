@@ -906,3 +906,13 @@ import). Server `routes/bankVouchers.ts` + pure `services/bankVouchers.ts` (`ban
 /file/:bank(/:id)` (originals kept), `POST/GET /export/:bank(/:id)`. Statement months whose Day Books are not stored go to Check.
 Test `server/test/bankVouchers.test.ts` (synthetic data).
 
+
+## Book pages (founder, 4 Dec 2026)
+ONE row of header tabs on 3 pages (`pages/booking/bookTabs.ts BOOK_TABS`): Book an invoice (`/booking-assistant`) · Monthly expense vouchers ·
+Bank vouchers; each page's steps are a ViewSwitch under the header. Book an invoice = "Upload and make XML" (`pages/booking/InvoiceXmlPanel.tsx`:
+same reader + model as expense vouchers, approve each voucher, XML + guide; work kept in localStorage `mis.book-invoice.v1`) | "Ask how to book"
+(the old assistant, `?view=ask`). Expense vouchers reads 3 files at a time (`READ_AT_ONCE`), shows "Reading the files" (now / next / done with
+bills, ₹, time, failed + Try again) and Approve / Download stay shut until every file is read. **Token use:** `routes/expenseVouchers.ts /read`
+reuses the stored answer for the same file (`expense-vouchers/read-cache/<sha256>`), reads a PDF with a text layer from its text
+(`client/src/utils/pdfText.ts`, pdf.js in the browser) with `claude-haiku-5-5` (`EXPENSE_READ_TEXT_MODEL`), and scans / photos with
+`claude-sonnet-5-5` (`EXPENSE_READ_MODEL`), never the default Opus. The original file is always kept.

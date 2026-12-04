@@ -14,10 +14,13 @@
 // ----------------------------------------------------------------------------
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Camera } from 'lucide-react';
 import { dayLabel, inrFull } from '../../utils/money';
-import { PageHeader } from '../../components/ui/PageHeader';
+import { PageBody, PageHeader } from '../../components/ui/PageHeader';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
+import { BOOK_TABS, bookHref } from './bookTabs';
+import { InvoiceXmlPanel } from './InvoiceXmlPanel';
 import { Popover } from '../../components/ui/overlays';
 import { BTN, BTN_PRIMARY } from '../../components/ui/states';
 import { Markdown } from '../../components/ui/Markdown';
@@ -87,6 +90,10 @@ const iconSend = (
 );
 
 export function BookingAssistantPage() {
+  const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const view: 'xml' | 'ask' = params.get('view') === 'ask' ? 'ask' : 'xml';
+  const setView = (v: 'xml' | 'ask') => setParams((p) => { p.set('view', v); return p; }, { replace: true });
   const tally = useTallyMaster();
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [rows, setRows] = useState<ExpenseMapRow[] | null>(null);
@@ -225,12 +232,23 @@ export function BookingAssistantPage() {
     <div className="tasks-ui min-h-full">
       <PageHeader
         title="Book an invoice"
-        description="Ask for the ledger, the voucher and the GST of an invoice."
+        description="Upload an invoice and download the Tally XML, or ask how to book it."
         status={notConfigured ? <StatusPill toneName="warning" size="sm" title="Set ANTHROPIC_API_KEY on the server. The ledger map works.">Claude not connected</StatusPill> : undefined}
         help={<><p>Each answer reads the ledger map, the Accounts Handbook, the live Tally ledgers and groups, and the party’s past vouchers in the stored Tally Day Books (12 months).</p><p>Invoice: select Photo on a phone, or Attach for a PDF. Take the whole page, flat, in good light. Add more pages to the same question.</p><p>A case with no invoice: write what happened. The answer gives each entry in order and any new ledger.</p></>}
-        actions={<><Link to="/accounts/expense-vouchers" className={BTN}>Month expense vouchers</Link><Link to="/tools/expense-booking" className={BTN}>Tally XML tool</Link></>}
+        actions={<Link to="/tools/expense-booking" className={BTN}>Old Tally XML tool</Link>}
+        tabs={BOOK_TABS}
+        tab="invoice"
+        onTab={(id) => nav(bookHref(id))}
       />
 
+      <div className="mx-auto max-w-page px-4 pb-4 sm:px-6 lg:px-8">
+        <SegmentedControl aria-label="Way to book" value={view} onChange={setView} options={[
+          { id: 'xml', label: 'Upload and make XML' },
+          { id: 'ask', label: 'Ask how to book' },
+        ]} />
+      </div>
+      {view === 'xml' && <PageBody><InvoiceXmlPanel /></PageBody>}
+      {view === 'ask' && <>
       {/* Phones: switch between the two panes */}
       <div className="mx-auto flex max-w-page gap-1 px-4 sm:px-6 lg:hidden" role="group" aria-label="Pane">
         {(['chat', 'map'] as const).map((t) => (
@@ -373,7 +391,7 @@ export function BookingAssistantPage() {
             onAsk={prefill}
           />
         </div>
-      </div>
+      </div></>}
     </div>
   );
 }
