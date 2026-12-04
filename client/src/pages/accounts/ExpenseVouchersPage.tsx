@@ -5,9 +5,9 @@
 // expense ledger used before, the TDS ledger and bills already booked). The month's work is saved on the server.
 // Data: data/expenseVouchers/model.ts (pure), exports.ts (XML + guide), api.ts. Server: routes/expenseVouchers.ts.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, Download, FileText, RotateCw, Upload, X } from 'lucide-react';
-import { PageBody, PageHeader } from '../../components/ui/PageHeader';
+import { HeaderMore, PageBody, PageHeader } from '../../components/ui/PageHeader';
 import { KpiTile } from '../../components/ui/KpiTile';
 import { DataTable } from '../../components/ui/DataTable';
 import { Drawer } from '../../components/ui/overlays';
@@ -138,7 +138,7 @@ function VoucherDrawer({ v, left, ledgers, voucherTypes, onClose, onAccept, onUn
           {v.status === 'skip' ? 'Book and approve' : left > 1 ? 'Approve and next' : 'Approve'}
         </Button>
       </>}>
-      <div className="space-y-4">
+      <div className="space-y-4 p-5">
         {v.status === 'check' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Read the {plural(v.issues.length, 'problem')} below. Fix the voucher, or approve it if it is correct.</p>}
         {b.exportedIn && <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800">In the XML downloaded on {stamp(b.exportedIn.at)}. It stays out of the next XML.</p>}
         {v.issues.length > 0 && (
@@ -194,6 +194,7 @@ function VoucherDrawer({ v, left, ledgers, voucherTypes, onClose, onAccept, onUn
 // ---------------------------------------------------------------------------------------------------------------------------
 
 export function ExpenseVouchersPage() {
+  const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const step = (['upload', 'check', 'download'].includes(params.get('step') ?? '') ? params.get('step') : 'upload') as Step;
   const go = (s: Step) => setParams((p) => { p.set('step', s); return p; }, { replace: true });
@@ -445,6 +446,7 @@ export function ExpenseVouchersPage() {
           <label className="sr-only" htmlFor="ev-month">Month</label>
           <input id="ev-month" type="month" value={month} disabled={reading > 0} title={reading ? 'Wait until the files are read.' : undefined} onChange={(e) => e.target.value && setMonth(e.target.value)}
             className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm" />
+          <HeaderMore><Button onClick={() => nav('/accounts/bank-vouchers')}>Bank vouchers</Button></HeaderMore>
           {primary}
         </>}
         tabs={[
