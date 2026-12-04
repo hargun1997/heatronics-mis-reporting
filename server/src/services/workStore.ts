@@ -13,6 +13,9 @@
 import { randomUUID } from 'node:crypto';
 import { readJson, updateJson, writeJson, listReports } from '../ingest/objectStore.js';
 import { listAssignments, listMembers, type TeamMember } from './ownershipStore.js';
+/** Live panels a task can show. The voucher tools (4 Dec 2026) show that month's work on the task. */
+export const LIVE_KINDS = ['amazon-stock', 'fix', 'tds', 'expense-vouchers', 'bank-vouchers', 'salary-vouchers'] as const;
+export type LiveKind = typeof LIVE_KINDS[number];
 import { CALENDAR_TASKS, CALENDAR_VERSION, REPLACED_TASK_IDS } from './closeCalendar.js';
 import type { Cadence, ScheduleSpec } from './workSchedule.js';
 import { occurrences, todayIST, addDays, parseYmd, ymd, lookbackDays } from './workSchedule.js';
@@ -45,7 +48,7 @@ export interface WorkTask extends ScheduleSpec {
   /** Tasks that should be done first (e.g. settlement import before reconciliation). */
   dependsOn?: string[];
   /** A live panel the task shows with the period's figures (e.g. 'amazon-stock' = Amazon stock valuation for the month). */
-  live?: 'amazon-stock' | 'fix' | 'tds';
+  live?: LiveKind;
   active: boolean;
   source?: string;
 }
@@ -327,7 +330,7 @@ function clean(input: Partial<WorkTask>, prev?: WorkTask): WorkTask {
           .filter((c) => c.label)
       : prev?.checklist,
     dependsOn: Array.isArray(input.dependsOn) ? input.dependsOn.map(String) : prev?.dependsOn,
-    live: input.live === 'amazon-stock' || input.live === 'fix' || input.live === 'tds' ? input.live : (input.live === null ? undefined : prev?.live),
+    live: LIVE_KINDS.includes(input.live as LiveKind) ? input.live : (input.live === null ? undefined : prev?.live),
     startDay: num(input.startDay, 1, 31) ?? (input.startDay === null ? undefined : prev?.startDay),
     active: input.active ?? prev?.active ?? true,
     source: input.source ?? prev?.source ?? 'custom',

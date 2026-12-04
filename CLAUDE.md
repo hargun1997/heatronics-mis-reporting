@@ -927,3 +927,16 @@ set); the XML, the guide and "In XML" marks cover only the ticked ones. Status `
 bill number again with another amount; same amount = Not booked) has its own filter; a person decides. Voucher amounts show paise
 (`utils/money.ts inrExact`), never ₹0 for 5 paise. Heads with no file show "Pending" + one line naming them. Book an invoice opens
 on "Ask how to book" (`?view=xml` = upload).
+
+## Salary vouchers + voucher tools on Tasks (founder, 4 Dec 2026)
+`/accounts/salary-vouchers` (4th Book tab, palette-only): salary sheet (Excel / CSV; header found by its words: name, earned gross over the
+rate, basic, employee PF / ESI (employer columns ignored), TDS, PT, advance, other, net; total rows skipped) + advances sheet (recovery this
+month, used when the sheet has no advance) → ONE Journal dated the last day: Dr salary expense (department ledgers optional), Cr employee PF,
+ESI, TDS 192, PT, other, advance (the employee's own advance ledger when Tally has one), net pay (one Salary Payable, or each employee's own
+ledger). Directors / off-roll staff left out by the leave-out list (default Hargun, Jagjit) or by unticking. Employer PF / ESI and the
+Jitin & Co. / Saurabh JVs are NOT in it (own task, by hand). Pure `client/src/data/salaryVouchers/model.ts`; server `routes/salaryVouchers.ts`
+(store `salary-vouchers/<YYYY-MM>`, `salary-vouchers/settings` = ledgers kept for next month on Approve, originals + XML history) + pure
+`services/salaryVouchers.ts salaryLedgerPicks` (ledgers past salary Journals used). Test `server/test/salaryVouchers.test.ts` (synthetic).
+**Tasks (calendar v5):** `live` panels (`pages/work/VoucherTaskPanels.tsx`): 3rd expense invoices → `expense-vouchers`, weekly bank + 4th
+banks → `bank-vouchers`, 5th salary → `salary-vouchers` (each shows that month's work + opens the tool with `?month=` / `?bank=`); new task
+`cal-m05-statutory-jv` "Employer PF and ESI, and the Jitin and Saurabh JVs" (by hand, after the salary task). `LIVE_KINDS` in workStore.ts.

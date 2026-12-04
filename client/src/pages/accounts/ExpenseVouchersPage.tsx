@@ -343,7 +343,7 @@ export function ExpenseVouchersPage() {
     go(s);
   };
 
-  const [month, setMonth] = useState(lastMonth);
+  const [month, setMonth] = useState(() => (/^\d{4}-\d{2}$/.test(params.get('month') ?? '') ? params.get('month')! : lastMonth()));
   const [bills, setBills] = useState<Bill[]>([]);
   const [files, setFiles] = useState<UpFile[]>([]);
   const [accepted, setAccepted] = useState<Set<string>>(new Set());
