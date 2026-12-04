@@ -10,10 +10,11 @@ import {
 } from '../../data/expenseVouchers/model';
 
 const STATUS: Record<VoucherStatus, { word: string; tone: PillTone }> = {
-  ready: { word: 'Ready', tone: 'positive' },
+  review: { word: 'To approve', tone: 'info' },
   check: { word: 'Check', tone: 'warning' },
+  ready: { word: 'Approved', tone: 'positive' },
   skip: { word: 'Not booked', tone: 'neutral' },
-  exported: { word: 'In XML', tone: 'info' },
+  exported: { word: 'In XML', tone: 'neutral' },
 };
 const TAX_KINDS: TaxKind[] = ['igst', 'cgst-sgst', 'rcm-igst', 'rcm-cgst-sgst', 'none'];
 const INPUT = 'min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm';

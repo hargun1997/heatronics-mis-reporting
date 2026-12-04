@@ -226,7 +226,8 @@ export interface Line {
   /** The ledger before any hand change. */
   suggested: string;
 }
-export type VoucherStatus = 'ready' | 'check' | 'skip' | 'exported';
+/** review = no problem found, waiting for approval · check = has problems · ready = approved by a person (only these go in the XML). */
+export type VoucherStatus = 'review' | 'check' | 'ready' | 'skip' | 'exported';
 export interface Voucher {
   id: string;
   bill: Bill;
@@ -304,14 +305,13 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ctx?:
     ? head.partyLedger
     : b.learned?.partyLedger ?? (head.id === 'other' ? b.supplier : head.partyLedger);
   add('Cr', 'party', 'party', partyLedger, party);
-  if (Object.keys(o).length) issues.push('Changed by hand. Check the voucher once more.');
 
   if (known) {
     const missing = [...new Set(lines.map((l) => l.ledger).filter((n) => !known.has(n)))];
     for (const n of missing) issues.push(`The ledger "${n}" is not in Tally. Create it in Tally first, or pick another ledger.`);
   }
 
-  const status: VoucherStatus = b.exportedIn ? 'exported' : opts.duplicateOf ? 'skip' : issues.length ? 'check' : 'ready';
+  const status: VoucherStatus = b.exportedIn ? 'exported' : opts.duplicateOf ? 'skip' : issues.length ? 'check' : 'review';
   return {
     id: b.id,
     bill: b,

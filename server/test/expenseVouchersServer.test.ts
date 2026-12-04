@@ -83,7 +83,9 @@ test('end to end: read + learned + Tally names = a ready voucher; booked bill = 
   for (const b of read) { b.learned = learnForBill(b, vouchers, masters); if (b.learned.pastLedger) b.pastLedger = b.learned.pastLedger; }
   const ctx = { tax: taxLedgers(masters, vouchers), known: new Set(masters.ledgers.map((l) => l.name)) };
   const vs = buildVouchers(read, new Set(), ctx);
-  assert.equal(vs[0].status, 'ready', vs[0].issues.join(' | '));
+  assert.equal(vs[0].status, 'review', vs[0].issues.join(' | '));
+  assert.equal(exportable(vs).length, 0, 'nothing goes in the XML before a person approves it');
+  vs[0] = { ...vs[0], status: 'ready' };
   assert.deepEqual(vs[0].lines.map((l) => l.ledger), ['Facebook Ads Expense', 'Input IGST @18%', 'TDS Payable 194C', 'Facebook India Online Services Pvt Ltd']);
   assert.equal(vs[1].status, 'skip');
   assert.equal(exportable(vs).length, 1);

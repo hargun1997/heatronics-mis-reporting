@@ -48,14 +48,14 @@ test('every sample voucher balances; TDS comes off the party', () => {
 
 test('same supplier + bill number twice = not booked', () => {
   const vs = buildVouchers([bill({ id: 'a' }), bill({ id: 'b', file: 'copy.pdf' })]);
-  assert.equal(vs[0].status, 'ready');
+  assert.equal(vs[0].status, 'review');
   assert.equal(vs[1].status, 'skip');
   const booked = buildVouchers([bill({ id: 'c' })], new Set(['27AACCF3970N1ZY|B1']));
   assert.equal(booked[0].status, 'skip');
 });
 
-test('XML holds only ready vouchers; Dr negative, Cr positive; bill no. in REFERENCE', () => {
-  const vs = buildVouchers(sampleBills());
+test('XML holds only approved vouchers; Dr negative, Cr positive; bill no. in REFERENCE', () => {
+  const vs = buildVouchers(sampleBills()).map((v) => (v.status === 'review' ? { ...v, status: 'ready' as const } : v));
   const xml = tallyXml(vs);
   const ready = exportable(vs);
   assert.equal((xml.match(/<VOUCHER /g) ?? []).length, ready.length);
@@ -65,11 +65,12 @@ test('XML holds only ready vouchers; Dr negative, Cr positive; bill no. in REFER
 });
 
 test('check guide ledger totals: debit = credit', () => {
-  const ready = exportable(buildVouchers(sampleBills()));
+  const approved = buildVouchers(sampleBills()).map((v) => (v.status === 'review' ? { ...v, status: 'ready' as const } : v));
+  const ready = exportable(approved);
   const m = ledgerMoves(ready);
   const dr = m.reduce((a, x) => a + x.dr, 0), cr = m.reduce((a, x) => a + x.cr, 0);
   assert.ok(Math.abs(dr - cr) < 0.05);
-  const sheets = checkGuide(buildVouchers(sampleBills()), 'Nov 2026');
+  const sheets = checkGuide(approved, 'Nov 2026');
   assert.deepEqual(sheets.map((s) => s.name), ['Steps', 'Ledger totals', 'By head', 'Bills', 'Not in the file']);
 });
 
@@ -85,7 +86,7 @@ test('hand changes: voucher type, any line ledger, tax type, TDS, narration; und
   assert.equal(v.tds, null);
   assert.equal(v.lines.find((l) => l.kind === 'party')?.amount, 1180);
   assert.equal(v.narration, 'Meta ads Nov');
-  assert.equal(v.status, 'check', 'a changed voucher is checked once more');
+  assert.equal(v.status, 'review', 'a changed voucher waits for a new approval (the page drops the old one)');
   assert.ok(balanced(v));
   // A ledger set back to its suggestion drops out of the override.
   const back = mergeOverride(o, { ledger: { key: 'igst', name: 'Input IGST', suggested: 'Input IGST' } });
@@ -103,5 +104,6 @@ test('tax type set by hand: IGST bill booked as CGST + SGST splits the GST in ha
 test('a bill already in a downloaded XML is "In XML" and stays out of the next XML', () => {
   const vs = buildVouchers([bill({ id: 'a' }), bill({ id: 'b', billNo: 'B2', exportedIn: { id: 'x-1', at: '2026-12-04T06:00:00Z' } })]);
   assert.equal(vs[1].status, 'exported');
+  vs[0] = { ...vs[0], status: 'ready' };
   assert.deepEqual(exportable(vs).map((v) => v.id), ['a']);
 });

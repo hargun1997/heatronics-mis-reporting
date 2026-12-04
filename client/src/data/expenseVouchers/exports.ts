@@ -15,7 +15,7 @@ const amt = (n: number) => n.toFixed(2);
 
 export const TALLY_COMPANY = 'Heatronics Medical Devices Private Limited';
 
-/** Only vouchers that are ready (or that the user accepted) and balance go into the file. */
+/** Only vouchers a person approved (status ready) that balance and have a bill no. and date go into the file. */
 export function exportable(vs: Voucher[]): Voucher[] {
   return vs.filter((v) => v.status === 'ready' && balanced(v) && !!v.bill.billNo && /^\d{4}-\d{2}-\d{2}$/.test(v.bill.date));
 }

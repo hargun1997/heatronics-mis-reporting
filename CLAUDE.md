@@ -882,4 +882,8 @@ Voucher types offered = defaults + the ones the stored books use (`voucherTypes`
 in the head drawer); a file with a name already on the head is added as "name (2)", never replacing; every XML download is kept with its guide
 (`POST /export/:month` → `expense-vouchers/exports/<month>/<id>` + `exports[]` on the month doc, which the month PUT never drops; `GET /export/:month/:id`)
 and its bills get `exportedIn` = status "In XML": out of the next XML (no double import) until "Put back in the next XML" (confirm).
+**Approval (founder, 4 Dec 2026): a person approves EVERY voucher; only approved ones go in the XML.** Model status `review` (no problem
+found) / `check` (problems) / `ready` (= approved; the page's `accepted` set, saved as `accepted` on the month) / `skip` / `exported`. Step 2 is
+"Approve"; drawer = Approve and next (opens the next voucher to approve) · Do not book; an approved voucher shows Remove approval; ANY edit to a
+bill or its override drops its approval. Drawer order: problems → voucher as Tally shows it → read from the bill.
 UNVERIFIED: head ledgers marked `confirmed: false` and the TDS rate per head (194C 2 % ads / platforms, 194H Snapmint, 194J Shopflo).
