@@ -85,7 +85,30 @@ export interface Bill {
   confidence: number;
   /** Ledger picked from past vouchers of this party (overrides the head default). */
   pastLedger?: { ledger: string; count: number };
+  nature?: string;
+  /** What the reader could not read or found wrong. */
+  notes?: string;
+  /** What the stored Tally books say (server read). */
+  learned?: Learned;
 }
+
+export interface Learned {
+  partyLedger?: string;
+  partyHow?: 'gstin' | 'name';
+  pastLedger?: { ledger: string; count: number };
+  tdsLedger?: string;
+  booked?: string;
+  pastVouchers: number;
+}
+
+/** Real ledger names from Tally (GET /api/expense-vouchers/context). Without it the generic names are used and flagged. */
+export interface TaxLedgers {
+  igst?: string; cgst?: string; sgst?: string;
+  rcmIgst?: string; rcmCgst?: string; rcmSgst?: string;
+  rcmIgstPayable?: string; rcmCgstPayable?: string; rcmSgstPayable?: string;
+  tds: Record<string, string>;
+}
+export interface Ctx { tax?: TaxLedgers; known?: Set<string> }
 
 export type TaxKind = 'igst' | 'cgst-sgst' | 'rcm-igst' | 'rcm-cgst-sgst' | 'none';
 export const TAX_WORDS: Record<TaxKind, string> = {
@@ -172,40 +195,53 @@ const branchSuffix = (gstin: string | null) => {
   return st ? `-${st.toUpperCase()}` : '';
 };
 
-export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null } = {}): Voucher {
+export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ctx?: Ctx } = {}): Voucher {
   const head = headById(b.headId);
   const tax = detectTax(b, head);
+  const t = opts.ctx?.tax;
+  const known = opts.ctx?.known && opts.ctx.known.size ? opts.ctx.known : null;
   const issues = [...tax.issues];
+  if (!b.billNo) issues.push('The bill number is not read. Type it from the bill.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date)) issues.push('The bill date is not read. Type it from the bill.');
   if (b.confidence < 0.8) issues.push('The reader is not sure of some values. Compare them with the bill.');
+  if (b.notes) issues.push(`Reader note: ${b.notes}`);
   if (opts.duplicateOf) issues.push(`This bill number is already booked (${opts.duplicateOf}). Do not book it again.`);
-  if (!head.confirmed) issues.push(`The ledger "${head.expenseLedger}" is not confirmed in Tally.`);
+  if (!known && !head.confirmed) issues.push(`The ledger "${head.expenseLedger}" is not confirmed in Tally.`);
 
   const expense = b.pastLedger?.ledger ?? head.expenseLedger;
   const lines: Line[] = [{ side: 'Dr', ledger: expense, amount: r2(b.taxable), kind: 'expense' }];
   const printed = r2(b.igst + b.cgst + b.sgst);
-  if (tax.kind === 'igst') lines.push({ side: 'Dr', ledger: 'Input IGST', amount: r2(b.igst), kind: 'gst' });
+  if (tax.kind === 'igst') lines.push({ side: 'Dr', ledger: t?.igst ?? 'Input IGST', amount: r2(b.igst), kind: 'gst' });
   if (tax.kind === 'cgst-sgst') {
-    lines.push({ side: 'Dr', ledger: 'Input CGST', amount: r2(b.cgst), kind: 'gst' });
-    lines.push({ side: 'Dr', ledger: 'Input SGST', amount: r2(b.sgst), kind: 'gst' });
+    lines.push({ side: 'Dr', ledger: t?.cgst ?? 'Input CGST', amount: r2(b.cgst), kind: 'gst' });
+    lines.push({ side: 'Dr', ledger: t?.sgst ?? 'Input SGST', amount: r2(b.sgst), kind: 'gst' });
   }
   if (tax.kind === 'rcm-igst') {
-    const t = r2(b.taxable * tax.rate);
-    lines.push({ side: 'Dr', ledger: 'Input IGST (RCM)', amount: t, kind: 'rcm' });
-    lines.push({ side: 'Cr', ledger: 'RCM IGST Payable', amount: t, kind: 'rcm' });
+    const x = r2(b.taxable * tax.rate);
+    lines.push({ side: 'Dr', ledger: t?.rcmIgst ?? 'Input IGST (RCM)', amount: x, kind: 'rcm' });
+    lines.push({ side: 'Cr', ledger: t?.rcmIgstPayable ?? 'RCM IGST Payable', amount: x, kind: 'rcm' });
   }
   if (tax.kind === 'rcm-cgst-sgst') {
     const half = r2((b.taxable * tax.rate) / 2);
-    lines.push({ side: 'Dr', ledger: 'Input CGST (RCM)', amount: half, kind: 'rcm' });
-    lines.push({ side: 'Dr', ledger: 'Input SGST (RCM)', amount: half, kind: 'rcm' });
-    lines.push({ side: 'Cr', ledger: 'RCM CGST Payable', amount: half, kind: 'rcm' });
-    lines.push({ side: 'Cr', ledger: 'RCM SGST Payable', amount: half, kind: 'rcm' });
+    lines.push({ side: 'Dr', ledger: t?.rcmCgst ?? 'Input CGST (RCM)', amount: half, kind: 'rcm' });
+    lines.push({ side: 'Dr', ledger: t?.rcmSgst ?? 'Input SGST (RCM)', amount: half, kind: 'rcm' });
+    lines.push({ side: 'Cr', ledger: t?.rcmCgstPayable ?? 'RCM CGST Payable', amount: half, kind: 'rcm' });
+    lines.push({ side: 'Cr', ledger: t?.rcmSgstPayable ?? 'RCM SGST Payable', amount: half, kind: 'rcm' });
   }
   const tds = head.tds ? { ...head.tds, amount: r2(b.taxable * head.tds.rate) } : null;
-  if (tds) lines.push({ side: 'Cr', ledger: `TDS Payable ${tds.section}`, amount: tds.amount, kind: 'tds' });
+  if (tds) lines.push({ side: 'Cr', ledger: b.learned?.tdsLedger ?? t?.tds[tds.section] ?? `TDS Payable ${tds.section}`, amount: tds.amount, kind: 'tds' });
   const forwardGst = tax.kind === 'igst' || tax.kind === 'cgst-sgst' ? printed : 0;
   const party = r2(b.taxable + forwardGst - (tds?.amount ?? 0));
-  const partyLedger = head.id === 'other' ? b.supplier : head.partyLedger;
+  // Fees taken from a payout settle against the head's collection ledger. Other bills go to the supplier's own ledger.
+  const partyLedger = head.settle === 'collection'
+    ? head.partyLedger
+    : b.learned?.partyLedger ?? (head.id === 'other' ? b.supplier : head.partyLedger);
   lines.push({ side: 'Cr', ledger: partyLedger, amount: party, kind: 'party' });
+
+  if (known) {
+    const missing = [...new Set(lines.map((l) => l.ledger).filter((n) => !known.has(n)))];
+    for (const n of missing) issues.push(`The ledger "${n}" is not in Tally. Create it in Tally first, or pick another ledger.`);
+  }
 
   const status: VoucherStatus = opts.duplicateOf ? 'skip' : issues.length ? 'check' : 'ready';
   return {
@@ -228,13 +264,14 @@ export const balanced = (v: Voucher) => Math.abs(drTotal(v) - crTotal(v)) < 0.01
 export const gstOf = (b: Bill) => r2(b.igst + b.cgst + b.sgst);
 
 /** Build every voucher; a bill number seen twice for one supplier (or already in Tally) is a duplicate. */
-export function buildVouchers(bills: Bill[], booked: Set<string> = new Set()): Voucher[] {
+export function buildVouchers(bills: Bill[], booked: Set<string> = new Set(), ctx?: Ctx): Voucher[] {
   const seen = new Map<string, string>();
   return bills.map((b) => {
     const key = `${(b.supplierGstin ?? b.supplier).toUpperCase()}|${b.billNo.toUpperCase()}`;
-    const dup = booked.has(key) ? 'in Tally' : seen.get(key) ?? null;
-    if (!seen.has(key)) seen.set(key, b.file);
-    return buildVoucher(b, { duplicateOf: dup });
+    const inTally = b.learned?.booked ? `in Tally: ${b.learned.booked}` : booked.has(key) ? 'in Tally' : null;
+    const dup = inTally ?? (b.billNo ? seen.get(key) ?? null : null);
+    if (b.billNo && !seen.has(key)) seen.set(key, b.file);
+    return buildVoucher(b, { duplicateOf: dup, ctx });
   });
 }
 

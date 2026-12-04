@@ -17,7 +17,7 @@ export const TALLY_COMPANY = 'Heatronics Medical Devices Private Limited';
 
 /** Only vouchers that are ready (or that the user accepted) and balance go into the file. */
 export function exportable(vs: Voucher[]): Voucher[] {
-  return vs.filter((v) => v.status === 'ready' && balanced(v));
+  return vs.filter((v) => v.status === 'ready' && balanced(v) && !!v.bill.billNo && /^\d{4}-\d{2}-\d{2}$/.test(v.bill.date));
 }
 
 export function voucherXml(v: Voucher): string {

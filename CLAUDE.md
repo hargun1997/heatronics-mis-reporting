@@ -855,3 +855,22 @@ Form No. 140 (old 26Q) under the Income-tax Act 2025. MCP tool `mis_get_tds_clai
 
 ## Page owners + sources (9 Nov 2026)
 Every sidebar page names its owner (role + person where known), how often and what to do: `PAGE_OWNER` in `client/src/nav/config.ts`, shown in the page's About "i" popover by `PageHeader` (test: every sidebar page has one, `server/test/nav.test.ts`). Every number says where it comes from and when it last updated: `components/ui/SourceChip.tsx` (pill "Tally books · 3 h ago", popover with each source + notes; amber past `staleAfterH`). Notes and page status live in the chip / a header status pill, not in banners; inline boxes only for blocking errors.
+
+## Expense vouchers (`/accounts/expense-vouchers`, founder 4 Dec 2026; opens from Book an invoice, palette-only)
+Month expense bills (expense parts only: purchase-type vouchers; sales stay with Tranzact / the plugins) → Tally XML + check guide.
+Header tabs = 3 steps: Upload (one card per head: Amazon, Flipkart, Blinkit, Meta, Google, Snapmint, Easebuzz, Shiprocket, Porter,
+Shopflo, Other; many files a head) · Check (one voucher per bill; drawer edits bill no. / date / GSTIN / amounts / expense ledger,
+Accept / Do not book) · Download (XML + 5-sheet Excel guide: Steps · Ledger totals · By head · Bills · Not in the file).
+Pure client model `client/src/data/expenseVouchers/model.ts` (`HEADS` with party / expense ledger, settle kind, TDS; `detectTax`:
+supplier GSTIN state vs the billed-to Heatronics GSTIN → IGST / CGST + SGST, wrong tax type flagged; transporter (`rcm`) bill with no
+GST → RCM 5 %; foreign → RCM IGST 18 %; a branch GSTIN → `Purchase-Services-<STATE>`; `buildVoucher`: fees taken from a payout
+(`settle: 'collection'`) credit the head's collection ledger, others the supplier's Tally ledger; TDS off the party; with the Tally
+context every ledger not in the masters sends the voucher to Check; a bill number seen twice or already in Tally = Not booked) +
+`exports.ts` (`tallyXml`: only ready, balanced vouchers with bill no. + date; Dr ISDEEMEDPOSITIVE Yes / negative AMOUNT; bill no.
+in REFERENCE + New Ref bill allocation; no voucher number). Server `routes/expenseVouchers.ts` + pure `services/expenseVouchers.ts`:
+`GET /context` (real Input IGST / CGST / SGST, RCM and TDS-by-section ledger names = the master used most on past purchases,
+`taxLedgers`; every ledger name), `POST /read` (one file → Claude `READ_SYSTEM` reads EVERY bill in it → `normaliseRead`; then
+`learnForBill` on 12 months of STORED Day Books: party by GSTIN else name, most-used expense ledger, TDS ledger, bill no. already
+booked), `GET/PUT /month/:month` (store `expense-vouchers/<YYYY-MM>`; the page saves 1.5 s after a change). READ ONLY on Tally.
+"Try sample bills" = `sampleBills()` (synthetic, never saved). Tests `server/test/expenseVouchers.test.ts`, `expenseVouchersServer.test.ts`.
+UNVERIFIED: head ledgers marked `confirmed: false` and the TDS rate per head (194C 2 % ads / platforms, 194H Snapmint, 194J Shopflo).

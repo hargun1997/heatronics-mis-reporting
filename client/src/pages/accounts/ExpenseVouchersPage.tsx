@@ -1,31 +1,32 @@
 // Expense vouchers (/accounts/expense-vouchers, founder 4 Dec 2026; opens from Book an invoice, palette-only).
 // 3 steps as header tabs: Upload (files per head) · Check (one voucher per bill, GST / RCM found from the two GSTINs) ·
-// Download (Tally XML + check guide). Expense parts only. UI stage: bills come from sampleBills() until the server reader
-// (AI read of each PDF + past vouchers from the stored Day Books) is built; the page says "Sample data" while so.
-// Data: data/expenseVouchers/model.ts (pure), data/expenseVouchers/exports.ts (XML + guide).
-import { useMemo, useRef, useState } from 'react';
+// Download (Tally XML + check guide). Expense parts only.
+// Each file is read on the server (Claude reads every bill in it; the stored Tally Day Books give the party ledger, the
+// expense ledger used before, the TDS ledger and bills already booked). The month's work is saved on the server.
+// Data: data/expenseVouchers/model.ts (pure), exports.ts (XML + guide), api.ts. Server: routes/expenseVouchers.ts.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, Download, FileText, Upload, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Download, FileText, RotateCw, Upload, X } from 'lucide-react';
 import { PageBody, PageHeader } from '../../components/ui/PageHeader';
 import { KpiTile } from '../../components/ui/KpiTile';
 import { DataTable } from '../../components/ui/DataTable';
 import { Drawer } from '../../components/ui/overlays';
-import { Empty, InfoTip, Panel, StepNo } from '../../components/ui/states';
+import { Empty, ErrorBox, InfoTip, Loading, Panel, StepNo } from '../../components/ui/states';
 import { Button } from '../../components/ui/Button';
 import { StatusPill, type PillTone } from '../../components/ui/StatusPill';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
-import { toast } from '../../components/ui/feedback';
+import { confirmDialog, toast } from '../../components/ui/feedback';
 import { dayLabel, inrFull, inrShort } from '../../utils/money';
 import { loadXlsx } from '../../utils/xlsxLazy';
 import {
-  balanced, buildVouchers, checkSteps, crTotal, drTotal, gstOf, HEADS, headSums, ledgerMoves, SAMPLE_MONTH, sampleBills,
-  SETTLE_WORDS, stateOf, TAX_WORDS, type Bill, type Head, type Voucher, type VoucherStatus,
+  balanced, buildVouchers, checkSteps, crTotal, drTotal, gstOf, HEADS, headSums, ledgerMoves, sampleBills,
+  SETTLE_WORDS, stateOf, TAX_WORDS, type Bill, type Ctx, type Head, type Voucher, type VoucherStatus,
 } from '../../data/expenseVouchers/model';
 import { checkGuide, exportable, tallyXml } from '../../data/expenseVouchers/exports';
+import { loadContext, loadMonth, readFile, saveMonth, type Context, type UpFile } from '../../data/expenseVouchers/api';
 
 type Step = 'upload' | 'check' | 'download';
 type Filter = 'check' | 'ready' | 'skip' | 'all';
-interface UpFile { name: string; size: number; headId: string; state: 'read' | 'waiting' }
 
 const STATUS: Record<VoucherStatus, { word: string; tone: PillTone }> = {
   ready: { word: 'Ready', tone: 'positive' },
@@ -37,6 +38,9 @@ const TAX_TONE: Record<Voucher['tax']['kind'], PillTone> = {
 };
 const monthWords = (m: string) => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const lastMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const timeWords = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function save(name: string, data: BlobPart, type: string) {
   const url = URL.createObjectURL(new Blob([data], { type }));
@@ -52,13 +56,17 @@ function HeadCard({ head, files, bills, toCheck, onAdd, onOpen }: {
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  const reading = files.filter((f) => f.state === 'reading' || f.state === 'waiting').length;
+  const failed = files.filter((f) => f.state === 'failed').length;
   const pill = !files.length
     ? <StatusPill size="sm" dot>No files</StatusPill>
-    : toCheck
-      ? <StatusPill size="sm" toneName="warning" dot>{toCheck} to check</StatusPill>
-      : files.some((f) => f.state === 'waiting')
-        ? <StatusPill size="sm" toneName="info" dot>Waiting to read</StatusPill>
-        : <StatusPill size="sm" toneName="positive" dot>Read</StatusPill>;
+    : reading
+      ? <StatusPill size="sm" toneName="info" dot>Reading {reading}</StatusPill>
+      : failed
+        ? <StatusPill size="sm" toneName="critical" dot>{failed} failed</StatusPill>
+        : toCheck
+          ? <StatusPill size="sm" toneName="warning" dot>{toCheck} to check</StatusPill>
+          : <StatusPill size="sm" toneName="positive" dot>Read</StatusPill>;
   return (
     <div
       onDragOver={(e) => { e.preventDefault(); setOver(true); }}
@@ -88,20 +96,29 @@ function HeadCard({ head, files, bills, toCheck, onAdd, onOpen }: {
   );
 }
 
-function VoucherDrawer({ v, onClose, onAccept, onSkip, onLedger }: {
-  v: Voucher | null; onClose: () => void; onAccept: (id: string) => void; onSkip: (id: string) => void; onLedger: (id: string, l: string) => void;
+const FIELD = 'min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm tabular-nums';
+
+function VoucherDrawer({ v, ledgers, onClose, onAccept, onSkip, onEdit }: {
+  v: Voucher | null; ledgers: string[]; onClose: () => void; onAccept: (id: string) => void; onSkip: (id: string) => void;
+  onEdit: (id: string, change: Partial<Bill>) => void;
 }) {
   if (!v) return null;
   const b = v.bill;
   const exp = v.lines.find((l) => l.kind === 'expense');
-  const choices = [...new Set([exp?.ledger, v.head.expenseLedger, b.pastLedger?.ledger].filter(Boolean) as string[])];
+  const money = (k: 'taxable' | 'igst' | 'cgst' | 'sgst', label: string) => (
+    <label className="block">
+      <span className="text-xs text-slate-600">{label}</span>
+      <input type="number" step="0.01" defaultValue={b[k]} key={`${b.id}-${k}-${b[k]}`} className={FIELD}
+        onBlur={(e) => { const n = Number(e.target.value) || 0; if (n !== b[k]) onEdit(b.id, { [k]: n }); }} />
+    </label>
+  );
   return (
-    <Drawer open onClose={onClose} width={560} title={b.supplier} subtitle={`Bill ${b.billNo} · ${dayLabel(b.date)}`}
+    <Drawer open onClose={onClose} width={580} title={b.supplier} subtitle={`Bill ${b.billNo || 'not read'} · ${b.date ? dayLabel(b.date) : 'no date'}`}
       badges={<><StatusPill size="sm" toneName={STATUS[v.status].tone} dot>{STATUS[v.status].word}</StatusPill><StatusPill size="sm" toneName={TAX_TONE[v.tax.kind]}>{TAX_WORDS[v.tax.kind]}</StatusPill></>}
-      footer={v.status === 'skip' ? <Button onClick={onClose}>Close</Button> : <>
-        <Button onClick={() => onSkip(v.id)}>Do not book</Button>
+      footer={<>
+        {v.status !== 'skip' ? <Button onClick={() => onSkip(v.id)}>Do not book</Button> : <Button onClick={onClose}>Close</Button>}
         <Button variant="primary" icon={<Check size={16} />} disabled={!balanced(v)} onClick={() => onAccept(v.id)}>
-          {v.status === 'ready' ? 'Keep in file' : 'Accept voucher'}
+          {v.status === 'ready' ? 'Keep in file' : v.status === 'skip' ? 'Book it' : 'Accept voucher'}
         </Button>
       </>}>
       <div className="space-y-4">
@@ -113,15 +130,31 @@ function VoucherDrawer({ v, onClose, onAccept, onSkip, onLedger }: {
           </Panel>
         )}
         <Panel title="Read from the bill" action={<span className="flex items-center gap-1 text-xs text-slate-600"><FileText size={14} />{b.file}{b.page ? ` · page ${b.page}` : ''}</span>}>
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-            <dt className="text-slate-600">Supplier GSTIN</dt><dd className="font-mono text-slate-900">{b.supplierGstin ?? (b.foreign ? 'Outside India' : 'None')}<span className="block font-sans text-xs text-slate-600">{stateOf(b.supplierGstin) ?? ''}</span></dd>
-            <dt className="text-slate-600">Billed to</dt><dd className="font-mono text-slate-900">{b.billedToGstin ?? 'Not shown'}<span className="block font-sans text-xs text-slate-600">{stateOf(b.billedToGstin) ?? ''}</span></dd>
-            <dt className="text-slate-600">Taxable</dt><dd className="tabular-nums">{inrFull(b.taxable)}</dd>
-            <dt className="text-slate-600">GST on bill</dt><dd className="tabular-nums">{inrFull(gstOf(b))}</dd>
-            <dt className="text-slate-600">Bill total</dt><dd className="font-semibold tabular-nums">{inrFull(b.total)}</dd>
-            <dt className="text-slate-600">Settled as</dt><dd>{SETTLE_WORDS[v.head.settle]}</dd>
-          </dl>
-          <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800"><span className="font-semibold">{TAX_WORDS[v.tax.kind]}: </span>{v.tax.why}</p>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="text-xs text-slate-600">Bill number</span>
+              <input defaultValue={b.billNo} key={`${b.id}-no-${b.billNo}`} className={`${FIELD} font-mono`} onBlur={(e) => { const x = e.target.value.trim(); if (x !== b.billNo) onEdit(b.id, { billNo: x }); }} />
+            </label>
+            <label className="block">
+              <span className="text-xs text-slate-600">Bill date</span>
+              <input type="date" defaultValue={b.date} key={`${b.id}-d-${b.date}`} className={FIELD} onBlur={(e) => { if (e.target.value !== b.date) onEdit(b.id, { date: e.target.value }); }} />
+            </label>
+            <label className="block">
+              <span className="text-xs text-slate-600">Supplier GSTIN {stateOf(b.supplierGstin) ? `· ${stateOf(b.supplierGstin)}` : b.foreign ? '· Outside India' : ''}</span>
+              <input defaultValue={b.supplierGstin ?? ''} key={`${b.id}-g-${b.supplierGstin}`} className={`${FIELD} font-mono`}
+                onBlur={(e) => { const x = e.target.value.trim().toUpperCase() || null; if (x !== b.supplierGstin) onEdit(b.id, { supplierGstin: x }); }} />
+            </label>
+            <div>
+              <span className="text-xs text-slate-600">Billed to</span>
+              <p className="min-h-9 py-2 font-mono text-sm text-slate-900">{b.billedToGstin ?? 'Not shown'}</p>
+            </div>
+            {money('taxable', 'Taxable (₹)')}
+            {money('igst', 'IGST (₹)')}
+            {money('cgst', 'CGST (₹)')}
+            {money('sgst', 'SGST (₹)')}
+          </div>
+          <p className="mt-3 flex justify-between text-sm"><span className="text-slate-600">Bill total · {SETTLE_WORDS[v.head.settle]}</span><span className="font-semibold tabular-nums">{inrFull(b.total)}</span></p>
+          <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800"><span className="font-semibold">{TAX_WORDS[v.tax.kind]}: </span>{v.tax.why}</p>
         </Panel>
         <Panel title={`Voucher · ${v.voucherType}`} flush
           action={balanced(v) ? <StatusPill size="sm" toneName="positive" dot>Debit = Credit</StatusPill> : <StatusPill size="sm" toneName="critical" dot>Not balanced</StatusPill>}>
@@ -134,12 +167,14 @@ function VoucherDrawer({ v, onClose, onAccept, onSkip, onLedger }: {
             total={{ ledger: 'Total', dr: inrFull(drTotal(v)), cr: inrFull(crTotal(v)) }} />
           <div className="border-t border-slate-200 p-4">
             <label className="block text-label font-medium text-slate-700" htmlFor="exp-ledger">Expense ledger</label>
-            <select id="exp-ledger" value={exp?.ledger} onChange={(e) => onLedger(v.id, e.target.value)}
-              className="mt-1 min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm">
-              {choices.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
+            <input id="exp-ledger" list="ev-ledgers" defaultValue={exp?.ledger} key={`${b.id}-l-${exp?.ledger}`}
+              onBlur={(e) => { const x = e.target.value.trim(); if (x && x !== exp?.ledger) onEdit(b.id, { pastLedger: { ledger: x, count: b.pastLedger?.count ?? 0 } }); }}
+              className="mt-1 min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm" />
+            <datalist id="ev-ledgers">{ledgers.map((n) => <option key={n} value={n} />)}</datalist>
             <p className="mt-1 text-xs text-slate-600">
-              {b.pastLedger ? `Used in ${b.pastLedger.count} past vouchers of this party.` : 'No past voucher of this party. Head default used.'}
+              {b.learned?.pastLedger ? `Used in ${b.learned.pastLedger.count} of ${b.learned.pastVouchers} past vouchers of this party.`
+                : b.learned ? 'No past voucher of this party. Head default used.' : 'Head default used.'}
+              {b.learned?.partyLedger ? ` Party in Tally: ${b.learned.partyLedger} (by ${b.learned.partyHow === 'gstin' ? 'GSTIN' : 'name'}).` : ''}
             </p>
           </div>
         </Panel>
@@ -155,24 +190,59 @@ export function ExpenseVouchersPage() {
   const step = (['upload', 'check', 'download'].includes(params.get('step') ?? '') ? params.get('step') : 'upload') as Step;
   const go = (s: Step) => setParams((p) => { p.set('step', s); return p; }, { replace: true });
 
-  const [month, setMonth] = useState(SAMPLE_MONTH);
-  const [bills, setBills] = useState<Bill[]>(() => sampleBills());
-  const [files, setFiles] = useState<UpFile[]>(() => {
-    const seen = new Set<string>();
-    return sampleBills().filter((b) => !seen.has(b.file) && seen.add(b.file)).map((b) => ({ name: b.file, size: 0, headId: b.headId, state: 'read' as const }));
-  });
+  const [month, setMonth] = useState(lastMonth);
+  const [bills, setBills] = useState<Bill[]>([]);
+  const [files, setFiles] = useState<UpFile[]>([]);
   const [accepted, setAccepted] = useState<Set<string>>(new Set());
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState<Filter>('check');
   const [openId, setOpenId] = useState<string | null>(null);
   const [openHead, setOpenHead] = useState<string | null>(null);
-  const sample = true; // until the server reader is built
+  const [sample, setSample] = useState(false);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [context, setContext] = useState<Context | null>(null);
+  const pending = useRef<Map<string, File>>(new Map());
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const lastSaved = useRef('');
+  const snap = (f: UpFile[], b: Bill[], a: Iterable<string>, k: Iterable<string>) => JSON.stringify([f, b, [...a], [...k]]);
 
-  const vouchers = useMemo(() => buildVouchers(bills).map((v): Voucher => {
+  useEffect(() => { loadContext().then(setContext).catch(() => setContext(null)); }, []);
+
+  const load = useCallback(() => {
+    loadMonth(month).then((doc) => {
+      setLoadError(null); setSample(false);
+      setBills(doc.bills ?? []);
+      setFiles((doc.files ?? []).map((f) => (f.state === 'reading' || f.state === 'waiting' ? { ...f, state: 'failed', error: 'Reading stopped. Add the file again.' } : f)));
+      setAccepted(new Set(doc.accepted ?? []));
+      setSkipped(new Set(doc.skipped ?? []));
+      setSavedAt(doc.savedAt || null);
+      lastSaved.current = snap(doc.files ?? [], doc.bills ?? [], doc.accepted ?? [], doc.skipped ?? []);
+      setLoaded(month);
+    }).catch((e: Error) => setLoadError(e.message));
+  }, [month]);
+  useEffect(load, [load]);
+
+  // Save the month 1.5 s after the last change (not the sample, not before the first load).
+  useEffect(() => {
+    if (loaded !== month || sample) return;
+    const now = snap(files, bills, accepted, skipped);
+    if (now === lastSaved.current) return;
+    const t = setTimeout(() => {
+      saveMonth({ month, files: files.map((f) => ({ ...f })), bills, accepted: [...accepted], skipped: [...skipped] })
+        .then((r) => { lastSaved.current = now; setSavedAt(r.savedAt); })
+        .catch((e: Error) => toast(`Not saved: ${e.message}`));
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [bills, files, accepted, skipped, loaded, month, sample]);
+
+  const ctx: Ctx | undefined = useMemo(() => (context && !sample ? { tax: context.tax, known: new Set(context.ledgers) } : undefined), [context, sample]);
+  const vouchers = useMemo(() => buildVouchers(bills, new Set(), ctx).map((v): Voucher => {
     if (skipped.has(v.id)) return { ...v, status: 'skip' };
-    if (accepted.has(v.id) && v.status === 'check') return { ...v, status: 'ready' };
+    if (accepted.has(v.id) && v.status !== 'ready') return { ...v, status: 'ready' };
     return v;
-  }), [bills, accepted, skipped]);
+  }), [bills, accepted, skipped, ctx]);
 
   const n = {
     check: vouchers.filter((v) => v.status === 'check').length,
@@ -182,11 +252,40 @@ export function ExpenseVouchersPage() {
   const inFile = exportable(vouchers);
   const total = inFile.reduce((a, v) => a + v.bill.total, 0);
   const label = monthWords(month);
+  const reading = files.filter((f) => f.state === 'reading' || f.state === 'waiting').length;
+
+  const setFile = (f: { name: string; headId: string }, change: Partial<UpFile>) =>
+    setFiles((cur) => cur.map((x) => (x.name === f.name && x.headId === f.headId ? { ...x, ...change } : x)));
+
+  const readOne = (headId: string, file: File) => {
+    const key = `${headId}|${file.name}`;
+    pending.current.set(key, file);
+    queue.current = queue.current.then(async () => {
+      setFile({ name: file.name, headId }, { state: 'reading', error: undefined });
+      try {
+        const got = await readFile(headId, file);
+        setBills((cur) => [...cur.filter((b) => !(b.file === file.name && b.headId === headId)), ...got]);
+        setFile({ name: file.name, headId }, got.length ? { state: 'read' } : { state: 'failed', error: 'No bill found in this file.' });
+      } catch (e) {
+        setFile({ name: file.name, headId }, { state: 'failed', error: e instanceof Error ? e.message : 'Read failed.' });
+      }
+    });
+  };
 
   const addFiles = (headId: string, list: FileList) => {
-    const add = [...list].map((f) => ({ name: f.name, size: f.size, headId, state: 'waiting' as const }));
-    setFiles((cur) => [...cur.filter((x) => !add.some((a) => a.name === x.name && a.headId === headId)), ...add]);
-    toast(`${add.length} file${add.length > 1 ? 's' : ''} added to ${HEADS.find((h) => h.id === headId)?.label}. The reader is not live yet.`);
+    if (sample) { toast('Close the sample first. Select Clear sample.'); return; }
+    if (context && !context.configured) { toast('Claude is not connected on the server. Files cannot be read.'); return; }
+    const add = [...list];
+    setFiles((cur) => [
+      ...cur.filter((x) => !add.some((a) => a.name === x.name && x.headId === headId)),
+      ...add.map((f) => ({ name: f.name, size: f.size, headId, state: 'waiting' as const })),
+    ]);
+    add.forEach((f) => readOne(headId, f));
+    toast(`Reading ${plural(add.length, 'file')} for ${HEADS.find((h) => h.id === headId)?.label}.`);
+  };
+  const retry = (f: UpFile) => {
+    const file = pending.current.get(`${f.headId}|${f.name}`);
+    if (file) readOne(f.headId, file); else toast('Add the file again. The page does not keep the file after a reload.');
   };
   const removeFile = (f: UpFile) => {
     setFiles((cur) => cur.filter((x) => !(x.name === f.name && x.headId === f.headId)));
@@ -194,11 +293,31 @@ export function ExpenseVouchersPage() {
   };
   const accept = (id: string) => { setAccepted((s) => new Set(s).add(id)); setSkipped((s) => { const x = new Set(s); x.delete(id); return x; }); setOpenId(null); };
   const skip = (id: string) => { setSkipped((s) => new Set(s).add(id)); setOpenId(null); };
-  const setLedger = (id: string, ledger: string) => setBills((cur) => cur.map((b) => (b.id === id ? { ...b, pastLedger: { ledger, count: b.pastLedger?.count ?? 0 } } : b)));
+  const edit = (id: string, change: Partial<Bill>) => setBills((cur) => cur.map((b) => {
+    if (b.id !== id) return b;
+    const x = { ...b, ...change };
+    if ('taxable' in change || 'igst' in change || 'cgst' in change || 'sgst' in change) x.total = r2(x.taxable + x.igst + x.cgst + x.sgst);
+    if ('billNo' in change || 'date' in change || 'taxable' in change) x.confidence = Math.max(x.confidence, 0.9);
+    return x;
+  }));
+
+  const showSample = () => {
+    const s = sampleBills();
+    const seen = new Set<string>();
+    setSample(true);
+    setBills(s);
+    setFiles(s.filter((b) => !seen.has(b.file) && seen.add(b.file)).map((b) => ({ name: b.file, size: 0, headId: b.headId, state: 'read' as const })));
+    setAccepted(new Set()); setSkipped(new Set());
+  };
+  const clearMonth = async () => {
+    if (sample) { load(); return; }
+    if (!(await confirmDialog({ title: `Clear ${label}?`, body: 'This removes every file and voucher of this month from the page. Tally does not change.', confirm: 'Clear month', danger: true }))) return;
+    setFiles([]); setBills([]); setAccepted(new Set()); setSkipped(new Set());
+  };
 
   const downloadXml = () => {
     save(`Expense vouchers ${label}.xml`, tallyXml(vouchers), 'application/xml');
-    toast(`Tally XML with ${inFile.length} vouchers downloaded.`);
+    toast(`Tally XML with ${plural(inFile.length, 'voucher')} downloaded.`);
   };
   const downloadGuide = async () => {
     const X = await loadXlsx();
@@ -209,10 +328,18 @@ export function ExpenseVouchersPage() {
   };
 
   const primary = step === 'upload'
-    ? <Button variant="primary" icon={<ArrowRight size={16} />} onClick={() => go('check')} disabled={!bills.length}>Check {vouchers.length} vouchers</Button>
+    ? <Button variant="primary" icon={<ArrowRight size={16} />} onClick={() => go('check')} disabled={!bills.length}>Check {plural(vouchers.length, 'voucher')}</Button>
     : step === 'check'
       ? <Button variant="primary" icon={<ArrowRight size={16} />} onClick={() => go('download')}>Next: Download</Button>
       : <Button variant="primary" icon={<Download size={16} />} onClick={() => { downloadXml(); void downloadGuide(); }} disabled={!inFile.length}>Download both files</Button>;
+
+  const status = sample
+    ? <StatusPill toneName="info" dot>Sample data · {label}</StatusPill>
+    : reading
+      ? <StatusPill toneName="info" dot>Reading {reading} · {label}</StatusPill>
+      : <StatusPill toneName={context?.ledgers.length ? 'positive' : 'warning'} dot>
+        {label} · {context?.ledgers.length ? `${context.ledgers.length} Tally ledgers` : 'Tally ledgers not read'}{savedAt ? ` · Saved ${timeWords(savedAt)}` : ''}
+      </StatusPill>;
 
   const shown = vouchers.filter((v) => filter === 'all' || v.status === filter);
   const headFiles = openHead ? files.filter((f) => f.headId === openHead) : [];
@@ -222,18 +349,19 @@ export function ExpenseVouchersPage() {
     <>
       <PageHeader
         title="Expense vouchers"
-        status={sample ? <StatusPill toneName="info" dot>Sample data · {label}</StatusPill> : <StatusPill dot>{label}</StatusPill>}
+        status={status}
         description="Upload the month's expense bills by head. Check each voucher. Download the Tally XML and the check guide."
         help={<ul className="list-disc space-y-1 pl-4">
           <li>One voucher per bill. Sales stay with Tranzact and the plugins.</li>
           <li>GST type comes from the supplier GSTIN and the GSTIN the bill is billed to.</li>
           <li>Transporter bills with no GST go on reverse charge (RCM).</li>
-          <li>The ledger comes from past vouchers of the same party in Tally.</li>
-          <li>A bill number that is already booked is not booked again.</li>
+          <li>The ledger comes from past vouchers of the same party in the stored Tally books ({context?.periods.length ? context.periods.join(' to ') : 'none stored'}).</li>
+          <li>A bill number that is already booked in Tally is not booked again.</li>
+          <li>The work of each month is saved. Tally does not change until you import the XML.</li>
         </ul>}
         actions={<>
           <label className="sr-only" htmlFor="ev-month">Month</label>
-          <input id="ev-month" type="month" value={month} onChange={(e) => setMonth(e.target.value)}
+          <input id="ev-month" type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)}
             className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm" />
           {primary}
         </>}
@@ -246,120 +374,129 @@ export function ExpenseVouchersPage() {
         onTab={(id) => go(id as Step)}
       />
       <PageBody>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <KpiTile label="Files" value={files.length} sub={`${new Set(files.map((f) => f.headId)).size} heads`} />
-          <KpiTile label="Bills read" value={bills.length} sub={`${n.skip} not booked`} />
-          <KpiTile label="To check" value={n.check} tone={n.check ? 'warning' : 'default'} sub={n.check ? 'Open step 2' : 'All clear'} />
-          <KpiTile label="In the XML" value={inrShort(total)} sub={`${inFile.length} vouchers`} />
-        </div>
+        {loadError ? <ErrorBox onRetry={load}>The saved work for {label} did not load. {loadError}</ErrorBox>
+          : loaded !== month && !sample ? <Loading label={`Opening ${label}`} />
+            : <>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <KpiTile label="Files" value={files.length} sub={`${new Set(files.map((f) => f.headId)).size} heads`} />
+                <KpiTile label="Bills read" value={bills.length} sub={`${n.skip} not booked`} />
+                <KpiTile label="To check" value={n.check} tone={n.check ? 'warning' : 'default'} sub={n.check ? 'Open step 2' : 'All clear'} />
+                <KpiTile label="In the XML" value={inrShort(total)} sub={plural(inFile.length, 'voucher')} />
+              </div>
 
-        {step === 'upload' && (
-          <div className="mt-4">
-            <div className="mb-2 flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-slate-900">Drop the bills on their head</h2>
-              <InfoTip label="What the reader takes">PDF or photo, many files a head, up to 20 MB each. A PDF with many bills is split by page.</InfoTip>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {HEADS.map((h) => (
-                <HeadCard key={h.id} head={h}
-                  files={files.filter((f) => f.headId === h.id)}
-                  bills={bills.filter((b) => b.headId === h.id).length}
-                  toCheck={vouchers.filter((v) => v.head.id === h.id && v.status === 'check').length}
-                  onAdd={addFiles} onOpen={() => setOpenHead(h.id)} />
-              ))}
-            </div>
-          </div>
-        )}
+              {step === 'upload' && (
+                <div className="mt-4">
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm font-semibold text-slate-900">Drop the bills on their head</h2>
+                    <InfoTip label="What the reader takes">PDF or photo, many files a head, up to 20 MB each. A PDF with many bills gives one voucher per bill.</InfoTip>
+                    <span className="ml-auto flex gap-1">
+                      {!files.length && !sample && <Button size="sm" variant="text" onClick={showSample}>Try sample bills</Button>}
+                      {(files.length > 0 || sample) && <Button size="sm" variant="text" onClick={() => void clearMonth()}>{sample ? 'Clear sample' : 'Clear month'}</Button>}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {HEADS.map((h) => (
+                      <HeadCard key={h.id} head={h}
+                        files={files.filter((f) => f.headId === h.id)}
+                        bills={bills.filter((b) => b.headId === h.id).length}
+                        toCheck={vouchers.filter((v) => v.head.id === h.id && v.status === 'check').length}
+                        onAdd={addFiles} onOpen={() => setOpenHead(h.id)} />
+                    ))}
+                  </div>
+                </div>
+              )}
 
-        {step === 'check' && (
-          <Panel className="mt-4" title="Vouchers" count={shown.length} flush
-            action={<SegmentedControl size="sm" aria-label="Show" value={filter} onChange={setFilter} options={[
-              { id: 'check', label: `To check ${n.check}` },
-              { id: 'ready', label: `Ready ${n.ready}` },
-              { id: 'skip', label: `Not booked ${n.skip}` },
-              { id: 'all', label: 'All' },
-            ]} />}>
-            {shown.length ? (
-              <DataTable label="Vouchers" rows={shown} rowKey={(v) => v.id} onRow={(v) => setOpenId(v.id)} minWidth={860}
-                columns={[
-                  { key: 'bill', label: 'Bill', main: true, cell: (v) => <span><span className="block font-medium text-slate-900">{v.bill.supplier}</span><span className="font-mono text-xs text-slate-600">{v.bill.billNo}</span></span> },
-                  { key: 'head', label: 'Head', quiet: true, wideOnly: true, cell: (v) => v.head.label },
-                  { key: 'tax', label: 'Tax', cell: (v) => <StatusPill size="sm" toneName={TAX_TONE[v.tax.kind]}>{TAX_WORDS[v.tax.kind]}</StatusPill> },
-                  { key: 'taxable', label: 'Taxable (₹)', num: true, cell: (v) => inrFull(v.bill.taxable) },
-                  { key: 'gst', label: 'GST (₹)', num: true, cell: (v) => inrFull(gstOf(v.bill)) },
-                  { key: 'tds', label: 'TDS (₹)', num: true, wideOnly: true, cell: (v) => (v.tds ? inrFull(v.tds.amount) : '–') },
-                  { key: 'status', label: 'Status', emph: true, cell: (v) => <StatusPill size="sm" toneName={STATUS[v.status].tone} dot>{STATUS[v.status].word}</StatusPill> },
-                ]}
-                total={{
-                  bill: 'Total',
-                  taxable: inrFull(shown.reduce((a, v) => a + v.bill.taxable, 0)),
-                  gst: inrFull(shown.reduce((a, v) => a + gstOf(v.bill), 0)),
-                  tds: inrFull(shown.reduce((a, v) => a + (v.tds?.amount ?? 0), 0)),
-                }} />
-            ) : <div className="p-4"><Empty title={filter === 'check' ? 'Nothing to check' : 'No vouchers'} hint={filter === 'check' ? 'Go to step 3 and download the files.' : undefined} /></div>}
-          </Panel>
-        )}
+              {step === 'check' && (
+                <Panel className="mt-4" title="Vouchers" count={shown.length} flush
+                  action={<SegmentedControl size="sm" aria-label="Show" value={filter} onChange={setFilter} options={[
+                    { id: 'check', label: `To check ${n.check}` },
+                    { id: 'ready', label: `Ready ${n.ready}` },
+                    { id: 'skip', label: `Not booked ${n.skip}` },
+                    { id: 'all', label: 'All' },
+                  ]} />}>
+                  {shown.length ? (
+                    <DataTable label="Vouchers" rows={shown} rowKey={(v) => v.id} onRow={(v) => setOpenId(v.id)} minWidth={860}
+                      columns={[
+                        { key: 'bill', label: 'Bill', main: true, cell: (v) => <span><span className="block font-medium text-slate-900">{v.bill.supplier}</span><span className="font-mono text-xs text-slate-600">{v.bill.billNo || 'No bill number'}</span></span> },
+                        { key: 'head', label: 'Head', quiet: true, wideOnly: true, cell: (v) => v.head.label },
+                        { key: 'tax', label: 'Tax', cell: (v) => <StatusPill size="sm" toneName={TAX_TONE[v.tax.kind]}>{TAX_WORDS[v.tax.kind]}</StatusPill> },
+                        { key: 'taxable', label: 'Taxable (₹)', num: true, cell: (v) => inrFull(v.bill.taxable) },
+                        { key: 'gst', label: 'GST (₹)', num: true, cell: (v) => inrFull(gstOf(v.bill)) },
+                        { key: 'tds', label: 'TDS (₹)', num: true, wideOnly: true, cell: (v) => (v.tds ? inrFull(v.tds.amount) : '–') },
+                        { key: 'status', label: 'Status', emph: true, cell: (v) => <StatusPill size="sm" toneName={STATUS[v.status].tone} dot>{STATUS[v.status].word}</StatusPill> },
+                      ]}
+                      total={{
+                        bill: 'Total',
+                        taxable: inrFull(shown.reduce((a, v) => a + v.bill.taxable, 0)),
+                        gst: inrFull(shown.reduce((a, v) => a + gstOf(v.bill), 0)),
+                        tds: inrFull(shown.reduce((a, v) => a + (v.tds?.amount ?? 0), 0)),
+                      }} />
+                  ) : <div className="p-4"><Empty title={!bills.length ? 'No bills yet' : filter === 'check' ? 'Nothing to check' : 'No vouchers'} hint={!bills.length ? 'Go to step 1 and upload the bills.' : filter === 'check' ? 'Go to step 3 and download the files.' : undefined} /></div>}
+                </Panel>
+              )}
 
-        {step === 'download' && (
-          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <div className="space-y-4">
-              <Panel title="Two files">
-                <ul className="space-y-3">
-                  <li className="flex items-center justify-between gap-3">
-                    <span className="min-w-0 text-sm text-slate-800"><span className="block font-semibold text-slate-900">Tally XML</span>{plural(inFile.length, 'voucher')}, debit = credit</span>
-                    <Button size="sm" icon={<Download size={14} />} onClick={downloadXml} disabled={!inFile.length}>XML</Button>
-                  </li>
-                  <li className="flex items-center justify-between gap-3">
-                    <span className="min-w-0 text-sm text-slate-800"><span className="block font-semibold text-slate-900">Check guide</span>Excel, 5 sheets</span>
-                    <Button size="sm" icon={<Download size={14} />} onClick={() => void downloadGuide()} disabled={!inFile.length}>Excel</Button>
-                  </li>
-                </ul>
-                {n.check + n.skip > 0 && <p className="mt-3 text-xs text-slate-600">{n.check} to check and {n.skip} not booked stay out of the XML.</p>}
-              </Panel>
-              <Panel title="Import and check">
-                <ol className="space-y-2">
-                  {checkSteps(inFile, label).map((s, i) => <li key={i} className="flex gap-2 text-sm text-slate-800"><StepNo n={i + 1} />{s}</li>)}
-                </ol>
-              </Panel>
-            </div>
-            <div className="space-y-4 lg:col-span-2">
-              <Panel title="Ledger totals after import" count={moves.length} flush>
-                <DataTable label="Ledger totals" rows={moves} rowKey={(m) => m.ledger} limit={10}
-                  columns={[
-                    { key: 'ledger', label: 'Ledger', main: true, cell: (m) => m.ledger },
-                    { key: 'vouchers', label: 'Vouchers', num: true, quiet: true, wideOnly: true, cell: (m) => m.vouchers },
-                    { key: 'dr', label: 'Debit (₹)', num: true, cell: (m) => (m.dr ? inrFull(m.dr) : '–') },
-                    { key: 'cr', label: 'Credit (₹)', num: true, cell: (m) => (m.cr ? inrFull(m.cr) : '–') },
-                  ]}
-                  total={{ ledger: 'Total', dr: inrFull(moves.reduce((a, m) => a + m.dr, 0)), cr: inrFull(moves.reduce((a, m) => a + m.cr, 0)) }} />
-              </Panel>
-              <Panel title="By head" flush>
-                <DataTable label="By head" rows={headSums(inFile)} rowKey={(s) => s.head.id} limit={0}
-                  columns={[
-                    { key: 'head', label: 'Head', main: true, cell: (s) => s.head.label },
-                    { key: 'bills', label: 'Bills', num: true, cell: (s) => s.bills },
-                    { key: 'taxable', label: 'Taxable (₹)', num: true, cell: (s) => inrFull(s.taxable) },
-                    { key: 'gst', label: 'GST (₹)', num: true, cell: (s) => inrFull(s.gst) },
-                    { key: 'total', label: 'Bill total (₹)', num: true, emph: true, cell: (s) => inrFull(s.total) },
-                  ]} />
-              </Panel>
-            </div>
-          </div>
-        )}
+              {step === 'download' && (
+                <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+                  <div className="space-y-4">
+                    <Panel title="Two files">
+                      <ul className="space-y-3">
+                        <li className="flex items-center justify-between gap-3">
+                          <span className="min-w-0 text-sm text-slate-800"><span className="block font-semibold text-slate-900">Tally XML</span>{plural(inFile.length, 'voucher')}, debit = credit</span>
+                          <Button size="sm" icon={<Download size={14} />} onClick={downloadXml} disabled={!inFile.length}>XML</Button>
+                        </li>
+                        <li className="flex items-center justify-between gap-3">
+                          <span className="min-w-0 text-sm text-slate-800"><span className="block font-semibold text-slate-900">Check guide</span>Excel, 5 sheets</span>
+                          <Button size="sm" icon={<Download size={14} />} onClick={() => void downloadGuide()} disabled={!inFile.length}>Excel</Button>
+                        </li>
+                      </ul>
+                      {n.check + n.skip > 0 && <p className="mt-3 text-xs text-slate-600">{n.check} to check and {n.skip} not booked stay out of the XML.</p>}
+                    </Panel>
+                    <Panel title="Import and check">
+                      <ol className="space-y-2">
+                        {checkSteps(inFile, label).map((s, i) => <li key={i} className="flex gap-2 text-sm text-slate-800"><StepNo n={i + 1} />{s}</li>)}
+                      </ol>
+                    </Panel>
+                  </div>
+                  <div className="space-y-4 lg:col-span-2">
+                    <Panel title="Ledger totals after import" count={moves.length} flush>
+                      <DataTable label="Ledger totals" rows={moves} rowKey={(m) => m.ledger} limit={10} empty="No vouchers in the file yet."
+                        columns={[
+                          { key: 'ledger', label: 'Ledger', main: true, cell: (m) => m.ledger },
+                          { key: 'vouchers', label: 'Vouchers', num: true, quiet: true, wideOnly: true, cell: (m) => m.vouchers },
+                          { key: 'dr', label: 'Debit (₹)', num: true, cell: (m) => (m.dr ? inrFull(m.dr) : '–') },
+                          { key: 'cr', label: 'Credit (₹)', num: true, cell: (m) => (m.cr ? inrFull(m.cr) : '–') },
+                        ]}
+                        total={{ ledger: 'Total', dr: inrFull(moves.reduce((a, m) => a + m.dr, 0)), cr: inrFull(moves.reduce((a, m) => a + m.cr, 0)) }} />
+                    </Panel>
+                    <Panel title="By head" flush>
+                      <DataTable label="By head" rows={headSums(inFile)} rowKey={(s) => s.head.id} limit={0} empty="No vouchers in the file yet."
+                        columns={[
+                          { key: 'head', label: 'Head', main: true, cell: (s) => s.head.label },
+                          { key: 'bills', label: 'Bills', num: true, cell: (s) => s.bills },
+                          { key: 'taxable', label: 'Taxable (₹)', num: true, cell: (s) => inrFull(s.taxable) },
+                          { key: 'gst', label: 'GST (₹)', num: true, cell: (s) => inrFull(s.gst) },
+                          { key: 'total', label: 'Bill total (₹)', num: true, emph: true, cell: (s) => inrFull(s.total) },
+                        ]} />
+                    </Panel>
+                  </div>
+                </div>
+              )}
 
-        <div className="mt-4 flex justify-between">
-          {step !== 'upload'
-            ? <Button icon={<ArrowLeft size={16} />} onClick={() => go(step === 'download' ? 'check' : 'upload')}>Back</Button>
-            : <span />}
-          {step !== 'download' && <Button icon={<ArrowRight size={16} />} onClick={() => go(step === 'upload' ? 'check' : 'download')}>
-            {step === 'upload' ? 'Next: Check' : 'Next: Download'}
-          </Button>}
-        </div>
+              <div className="mt-4 flex justify-between">
+                {step !== 'upload'
+                  ? <Button icon={<ArrowLeft size={16} />} onClick={() => go(step === 'download' ? 'check' : 'upload')}>Back</Button>
+                  : <span />}
+                {step !== 'download' && <Button icon={<ArrowRight size={16} />} onClick={() => go(step === 'upload' ? 'check' : 'download')}>
+                  {step === 'upload' ? 'Next: Check' : 'Next: Download'}
+                </Button>}
+              </div>
+            </>}
       </PageBody>
 
-      <VoucherDrawer v={vouchers.find((v) => v.id === openId) ?? null} onClose={() => setOpenId(null)} onAccept={accept} onSkip={skip} onLedger={setLedger} />
+      <VoucherDrawer v={vouchers.find((v) => v.id === openId) ?? null} ledgers={context?.ledgers ?? []}
+        onClose={() => setOpenId(null)} onAccept={accept} onSkip={skip} onEdit={edit} />
 
-      <Drawer open={!!openHead} onClose={() => setOpenHead(null)} title={HEADS.find((h) => h.id === openHead)?.label} subtitle={`${headFiles.length} files`} width={460}>
+      <Drawer open={!!openHead} onClose={() => setOpenHead(null)} title={HEADS.find((h) => h.id === openHead)?.label} subtitle={plural(headFiles.length, 'file')} width={460}>
         <ul className="divide-y divide-slate-200">
           {headFiles.map((f) => {
             const read = bills.filter((b) => b.file === f.name && b.headId === f.headId).length;
@@ -368,8 +505,11 @@ export function ExpenseVouchersPage() {
                 <FileText size={16} className="shrink-0 text-slate-500" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-slate-900">{f.name}</span>
-                  <span className="text-xs text-slate-600">{f.state === 'read' ? `${read} bill${read === 1 ? '' : 's'} read` : 'Waiting to read'}</span>
+                  <span className={`text-xs ${f.state === 'failed' ? 'text-red-700' : 'text-slate-600'}`}>
+                    {f.state === 'read' ? `${plural(read, 'bill')} read` : f.state === 'failed' ? f.error ?? 'Read failed.' : f.state === 'reading' ? 'Reading' : 'Waiting to read'}
+                  </span>
                 </span>
+                {f.state === 'failed' && <Button size="sm" variant="text" icon={<RotateCw size={14} />} onClick={() => retry(f)}>Try again</Button>}
                 <Button size="sm" variant="text" icon={<X size={14} />} aria-label={`Remove ${f.name}`} onClick={() => removeFile(f)}>Remove</Button>
               </li>
             );
@@ -379,4 +519,5 @@ export function ExpenseVouchersPage() {
     </>
   );
 }
+
 export default ExpenseVouchersPage;
