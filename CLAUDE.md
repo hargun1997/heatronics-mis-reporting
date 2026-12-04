@@ -886,6 +886,13 @@ and its bills get `exportedIn` = status "In XML": out of the next XML (no double
 found) / `check` (problems) / `ready` (= approved; the page's `accepted` set, saved as `accepted` on the month) / `skip` / `exported`. Step 2 is
 "Approve"; drawer = Approve and next (opens the next voucher to approve) · Do not book; an approved voucher shows Remove approval; ANY edit to a
 bill or its override drops its approval. Drawer order: problems → voucher as Tally shows it → read from the bill.
+**Checked against the books (4 Dec 2026, Oct–Nov vouchers):** every expense bill = `Purchase-Expense` (branch-billed Amazon bills too, no
+"-<STATE>" type), every credit note = `Debit Note` with NO TDS; input GST by rate (`TaxLedgers.byRate` from names like "IGST Input - 18%",
+"CGST Input - 9%"; a branch ledger only when Tally has one); Porter = party "Porter", "Freight Inward - Porter/Transport", 194C, no RCM;
+Delhivery = "Warranty Shipping - DelhiveryOne"; Shiprocket = "Freight Charges (Shiprocket)"; Flipkart fees against "Flipkart Seller A/c".
+Fee lines: the reader returns `items` (fee lines before tax) and `learnForBill` returns `expenseLedgers`; `splitItems` puts each line on the
+party's past ledger with most words in common (one Dr line per ledger), a line with no match goes on the main ledger + an issue; lines that do
+not add up to the taxable value = one line. Read cache version 3.
 UNVERIFIED: head ledgers marked `confirmed: false` and the TDS rate per head (194C 2 % ads / platforms, 194H Snapmint, 194J Shopflo).
 
 ## Bank vouchers (`/accounts/bank-vouchers`, founder 4 Dec 2026; opens from Expense vouchers, palette-only)
@@ -940,3 +947,10 @@ Jitin & Co. / Saurabh JVs are NOT in it (own task, by hand). Pure `client/src/da
 **Tasks (calendar v5):** `live` panels (`pages/work/VoucherTaskPanels.tsx`): 3rd expense invoices → `expense-vouchers`, weekly bank + 4th
 banks → `bank-vouchers`, 5th salary → `salary-vouchers` (each shows that month's work + opens the tool with `?month=` / `?bank=`); new task
 `cal-m05-statutory-jv` "Employer PF and ESI, and the Jitin and Saurabh JVs" (by hand, after the salary task). `LIVE_KINDS` in workStore.ts.
+**Only Tally's own masters (founder, 4 Dec 2026: "you will not create new voucher types or ledgers"):** every voucher tool takes ledgers from
+the Tally masters (Tally health) and voucher types from the stored Day Books (`voucherTypes` = every type used, 12 months; the voucher type is a
+select, never free text). Expense vouchers: voucher type = the party's past type (`Learned.voucherType` / `creditType`) → `Purchase-Expense<-STATE>`
+→ `Purchase-Expense` (credit notes: Debit Note); head ledgers = the Accounts Handbook names (3rd expense task checklist), matched to the masters by
+`resolveLedger` (case, punctuation, "A/c", "Pvt Ltd" ignored); a ledger Tally lacks is never made: `Voucher.toCreate` → "Ledgers to create in
+Tally" panel on Approve (also Salary vouchers `toCreate`); Other bills with no past voucher = "Pick the expense ledger". Approve list + Download
+pick list group "By party". Bank / Salary: a voucher type Tally lacks = Check.

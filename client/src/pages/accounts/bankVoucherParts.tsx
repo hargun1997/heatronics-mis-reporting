@@ -62,9 +62,11 @@ export function BankVoucherDrawer({ v, bank, left, bills, voucherTypes, onClose,
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
               <span className="text-xs text-slate-600">Voucher type in Tally</span>
-              <input list="bv-types" defaultValue={v.voucherType} key={`${v.id}-vt-${v.voucherType}`} className={FIELD} disabled={v.status === 'exported'}
-                onBlur={(e) => { const x = e.target.value.trim(); if (x && x !== v.voucherType) onChoice(v.id, { voucherType: x }); }} />
-              <datalist id="bv-types">{voucherTypes.map((t) => <option key={t} value={t} />)}</datalist>
+              {voucherTypes.length ? (
+                <select className={FIELD} value={v.voucherType} disabled={v.status === 'exported'} onChange={(e) => onChoice(v.id, { voucherType: e.target.value })}>
+                  {[...new Set([...voucherTypes, v.voucherType])].map((t) => <option key={t} value={t}>{t}{voucherTypes.includes(t) ? '' : ' (not in Tally)'}</option>)}
+                </select>
+              ) : <p className="min-h-9 py-2 text-sm text-slate-900">{v.voucherType}</p>}
             </label>
             <div><span className="text-xs text-slate-600">Date</span><p className="min-h-9 py-2 text-sm text-slate-900">{dayLabel(s.date)}</p></div>
           </div>

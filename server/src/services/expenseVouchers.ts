@@ -18,6 +18,11 @@ export interface Learned {
   /** Tally voucher that already holds this bill number (date + voucher no.). */
   booked?: string;
   pastVouchers: number;
+  /** Voucher type this party's past bills / credit notes used in Tally (most used). */
+  voucherType?: string;
+  creditType?: string;
+  /** Every expense ledger the party's past vouchers used, most used first (for bills with several fee lines). */
+  expenseLedgers?: { ledger: string; count: number }[];
 }
 
 export interface ReadBill {
@@ -45,6 +50,8 @@ export interface ReadBill {
   credit?: boolean;
   /** The invoice a credit note reverses, when printed. */
   againstBill?: string;
+  /** Fee lines before tax (bills that list several kinds of fee). */
+  items?: { description: string; amount: number }[];
 }
 
 const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
@@ -55,6 +62,7 @@ One file may hold ONE bill or MANY bills (one per page, or a statement listing s
 Return ONLY one JSON object, no prose: {"bills":[ ... ]}. Each item has these keys (leave a key out when the bill does not show it; never guess a number):
 page (1-based page where the bill starts), docType, vendor, vendorGstin, buyerGstin (the Heatronics GSTIN printed on the bill), invoiceNo, invoiceDate (YYYY-MM-DD), period, placeOfSupply, currency (INR unless shown),
 nature (one line: what was bought), taxable, cgst, sgst, igst, cess, tcs, roundOff, total, reverseCharge (true/false if stated), foreign (true when the supplier is outside India),
+items (the fee or charge lines before tax, as [{"description","amount"}], only when the bill lists more than one kind of fee; amounts before GST),
 confidence (0 to 1: how sure you are of the amounts and the invoice number), notes (anything unclear: blurred digits, cut-off totals, totals that do not add up).
 Numbers as plain numbers (no ₹, no commas). Check taxable + taxes (+ round off) = total for each bill; if not, say so in notes and lower confidence.
 docType is "tax invoice", "credit note" or "debit note". A credit note, credit memo, fee adjustment or refund document is docType "credit note": give its amounts as POSITIVE numbers and put the original invoice number in originalInvoiceNo.
@@ -80,6 +88,15 @@ export function normaliseRead(raw: unknown, input: { headId: string; file: strin
     const pos = (n: number | null | undefined) => (typeof n === 'number' ? Math.abs(n) : n);
     const g = credit ? { ...f, taxable: pos(f.taxable), igst: pos(f.igst), cgst: pos(f.cgst), sgst: pos(f.sgst), total: pos(f.total) } : f;
     const b = toBill(g, { ...input, id: `${input.idPrefix}-${i + 1}`, page, confidence: conf, foreign });
+    if (Array.isArray(r.items)) {
+      const items = r.items.slice(0, 40).map((x) => {
+        const o = (x ?? {}) as Record<string, unknown>;
+        const d = typeof o.description === 'string' ? o.description.trim().slice(0, 120) : '';
+        const a = typeof o.amount === 'number' && Number.isFinite(o.amount) ? r2(Math.abs(o.amount)) : 0;
+        return { description: d, amount: a };
+      }).filter((x) => x.description && x.amount > 0);
+      if (items.length > 1) b.items = items;
+    }
     if (credit) {
       b.credit = true;
       const orig = typeof r.originalInvoiceNo === 'string' ? r.originalInvoiceNo.trim().slice(0, 60) : '';
@@ -158,6 +175,9 @@ export function learnForBill(b: Pick<ReadBill, 'supplier' | 'supplierGstin' | 'b
   }
   const top = (m: Map<string, number>) => [...m.entries()].sort((a, c) => c[1] - a[1])[0];
   const e = top(exp), t = top(tds);
+  const types = new Map<string, number>(), ctypes = new Map<string, number>();
+  for (const v of mine) { const m = /debit note|credit note/i.test(v.type) ? ctypes : types; m.set(v.type, (m.get(v.type) ?? 0) + 1); }
+  const vt = top(types), ct = top(ctypes);
   const no = b.billNo.trim().toUpperCase();
   const hit = no ? mine.find((v) => v.reference?.trim().toUpperCase() === no) : undefined;
   return {
@@ -165,6 +185,9 @@ export function learnForBill(b: Pick<ReadBill, 'supplier' | 'supplierGstin' | 'b
     ...(e ? { pastLedger: { ledger: e[0], count: e[1] } } : {}),
     ...(t ? { tdsLedger: t[0] } : {}),
     ...(hit ? { booked: `${hit.type} ${hit.number || ''} on ${hit.date}`.replace(/\s+/g, ' ').trim() } : {}),
+    ...(vt ? { voucherType: vt[0] } : {}),
+    ...(ct ? { creditType: ct[0] } : {}),
+    ...(exp.size > 1 ? { expenseLedgers: [...exp.entries()].sort((a, c) => c[1] - a[1]).slice(0, 20).map(([ledger, count]) => ({ ledger, count })) } : {}),
     pastVouchers: mine.length,
   };
 }
@@ -177,6 +200,8 @@ export interface TaxLedgers {
   tds: Record<string, string>;
   /** Input GST ledgers of a branch GSTIN, by state in capitals ("HARYANA" → names). */
   byState?: Record<string, { igst?: string; cgst?: string; sgst?: string }>;
+  /** Home input GST ledgers by the rate in their name ("18" → "IGST Input - 18%"; CGST / SGST by the half rate). */
+  byRate?: { igst?: Record<string, string>; cgst?: Record<string, string>; sgst?: Record<string, string> };
 }
 /** States with a Heatronics GSTIN today, plus the common ones (longest first so "Uttar Pradesh" wins over "Pradesh"). */
 const STATE_NAMES = ['Andhra Pradesh', 'Uttar Pradesh', 'Madhya Pradesh', 'Himachal Pradesh', 'West Bengal', 'Tamil Nadu', 'Maharashtra',
@@ -219,6 +244,19 @@ export function taxLedgers(masters: Pick<TallyMasters, 'ledgers'> | null, vouche
     if (x.igst || x.cgst || x.sgst) byState[st.toUpperCase()] = Object.fromEntries(Object.entries(x).filter(([, v]) => v)) as { igst?: string; cgst?: string; sgst?: string };
   }
   if (Object.keys(byState).length) t.byState = byState;
+  // The books keep one input ledger per rate (IGST Input - 18%, CGST Input - 9% …): offer each by its rate.
+  const byRate: NonNullable<TaxLedgers['byRate']> = {};
+  for (const [k, h] of [['igst', 'IGST'], ['cgst', 'CGST'], ['sgst', 'SGST']] as const) {
+    const m: Record<string, string> = {};
+    for (const l of ledgers.filter((x) => (head(x, h) || (k === 'sgst' && head(x, 'UTGST'))) && input(x) && !rcm(x.name) && home(x))) {
+      const pct = /(\d+(?:\.\d+)?)\s*%/.exec(l.name)?.[1];
+      if (!pct) continue;
+      const key = String(Number(pct));
+      if (!m[key] || (used.get(l.name) ?? 0) > (used.get(m[key]) ?? 0)) m[key] = l.name;
+    }
+    if (Object.keys(m).length) byRate[k] = m;
+  }
+  if (Object.keys(byRate).length) t.byRate = byRate;
   for (const sec of ['194C', '194H', '194J', '194I', '194Q', '194A']) {
     const n = pick((l) => /\btds\b/i.test(l.name) && new RegExp(sec.replace('194', '194\\s*'), 'i').test(l.name) && !/receivable|amazon|tcs/i.test(l.name));
     if (n) t.tds[sec] = n;
@@ -231,8 +269,9 @@ export function taxLedgers(masters: Pick<TallyMasters, 'ledgers'> | null, vouche
 export const ledgerNames = (masters: Pick<TallyMasters, 'ledgers'> | null) => (masters?.ledgers ?? []).map((l) => l.name);
 
 /** Voucher types for expense bills that the books already use (purchase / journal / debit note), most used first. */
+/** Every voucher type the stored Day Books use (the tool never makes a new one), most used first. */
 export function voucherTypes(vouchers: TallyVoucher[]): string[] {
   const n = new Map<string, number>();
-  for (const v of vouchers) if (!v.cancelled && /purchase|journal|debit note|expense/i.test(v.type)) n.set(v.type, (n.get(v.type) ?? 0) + 1);
-  return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t).slice(0, 40);
+  for (const v of vouchers) if (!v.cancelled && v.type) n.set(v.type, (n.get(v.type) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t).slice(0, 200);
 }

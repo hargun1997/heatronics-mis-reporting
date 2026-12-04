@@ -29,7 +29,8 @@ export function TallyVoucher({ v, edit, voucherTypes = [], onChange, onReset }: 
 }) {
   const b = v.bill;
   const party = v.lines.find((l) => l.kind === 'party');
-  const types = [...new Set([v.voucherType, ...DEFAULT_VOUCHER_TYPES, ...voucherTypes])];
+  // Only Tally's own voucher types (from the stored Day Books). Without Tally data the usual names are offered.
+  const types = voucherTypes.length ? [...new Set([...voucherTypes, v.voucherType])] : [...new Set([v.voucherType, ...DEFAULT_VOUCHER_TYPES])];
   const ok = balanced(v);
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -37,9 +38,10 @@ export function TallyVoucher({ v, edit, voucherTypes = [], onChange, onReset }: 
         {edit ? (
           <label className="flex min-w-0 items-center gap-2 text-xs text-slate-600">
             <span className="shrink-0">Voucher type</span>
-            <input list="ev-vtypes" defaultValue={v.voucherType} key={`vt-${b.id}-${v.voucherType}`} className={`${INPUT} min-w-52 font-semibold text-slate-900`}
-              onBlur={(e) => onChange?.({ voucherType: e.target.value.trim() || undefined })} />
-            <datalist id="ev-vtypes">{types.map((t) => <option key={t} value={t} />)}</datalist>
+            <select value={v.voucherType} className={`${INPUT} min-w-52 font-semibold text-slate-900`}
+              onChange={(e) => onChange?.({ voucherType: e.target.value || undefined })}>
+              {types.map((t) => <option key={t} value={t}>{t}{voucherTypes.length && !voucherTypes.includes(t) ? ' (not in Tally)' : ''}</option>)}
+            </select>
           </label>
         ) : <span className="text-sm font-semibold text-slate-900">{v.voucherType}</span>}
         <span className="flex items-center gap-2 text-xs text-slate-600">

@@ -2,7 +2,7 @@
 import type { AdvanceRow, Employee, GuideSheet, SalarySettings } from './model';
 
 export interface SalaryPicks { expense?: string; payable?: string; pf?: string; esi?: string; tds?: string; pt?: string; advance?: string; perEmployee?: boolean; pastVouchers: number }
-export interface SalaryContext { ledgers: string[]; picks: SalaryPicks; settings: Partial<SalarySettings> | null; periods: string[] }
+export interface SalaryContext { ledgers: string[]; voucherTypes?: string[]; picks: SalaryPicks; settings: Partial<SalarySettings> | null; periods: string[] }
 export interface FileRef { id: string; name: string; kind: 'salary' | 'advances'; at: string; by?: string; rows: number }
 export interface ExportRef { id: string; at: string; by?: string; employees: number; gross: number; net: number }
 export interface SalaryMonth {

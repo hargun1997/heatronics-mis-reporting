@@ -10,6 +10,7 @@ import { Router, type Request, type Response } from 'express';
 import { latestMonths, readMasters, readVouchers } from '../connectors/tally/bookStore.js';
 import { readJson, updateJson, writeJson } from '../ingest/objectStore.js';
 import { salaryLedgerPicks } from '../services/salaryVouchers.js';
+import { voucherTypes } from '../services/expenseVouchers.js';
 
 const router = Router();
 const h = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) => {
@@ -32,6 +33,7 @@ router.get('/context', h(async (_req, res) => {
   res.json({
     ledgers: (masters?.ledgers ?? []).map((l) => l.name),
     picks: salaryLedgerPicks(v.vouchers, masters),
+    voucherTypes: voucherTypes(v.vouchers),
     settings,
     periods: v.periods.length ? [v.periods[v.periods.length - 1], v.periods[0]].sort() : [],
   });

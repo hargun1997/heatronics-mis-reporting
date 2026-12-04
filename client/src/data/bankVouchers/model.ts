@@ -237,6 +237,9 @@ export function buildBankVoucher(s: StmtLine, ctx: BankCtx, choice: Choice = {},
   const lines = moneyIn ? [bankLine, other] : [other, bankLine];
 
   const defType = voucherTypes.find((t) => t.toLowerCase() === type.toLowerCase()) ?? type;
+  const vType = choice.voucherType?.trim() || defType;
+  // The tool never makes a voucher type: it must be one the Tally Day Books use.
+  if (voucherTypes.length && !voucherTypes.some((t) => t.toLowerCase() === vType.toLowerCase())) issues.push(`The voucher type "${vType}" is not in Tally. Pick a voucher type Tally has.`);
   const skipReason = choice.book ? null : sg.skip;
   const status: BankStatus = choice.exportedIn ? 'exported'
     : choice.skipped || skipReason ? 'skip'
@@ -244,7 +247,7 @@ export function buildBankVoucher(s: StmtLine, ctx: BankCtx, choice: Choice = {},
         : issues.length ? 'check' : 'review';
   if (skipReason && !choice.skipped) issues.unshift(skipReason);
   return {
-    id: s.id, stmt: s, type, voucherType: choice.voucherType?.trim() || defType, ledger, lines,
+    id: s.id, stmt: s, type, voucherType: vType, ledger, lines,
     narration: choice.narration?.trim() || `${s.narration}${s.ref ? ` | Ref ${s.ref}` : ''} | From ${ctx.bank} statement ${s.date}`.slice(0, 250),
     status, issues, suggestion: sg,
     changed: !!(choice.type || choice.voucherType || choice.ledger || choice.bill !== undefined || choice.narration),
