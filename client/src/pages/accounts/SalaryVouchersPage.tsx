@@ -1,6 +1,6 @@
 // Salary vouchers (/accounts/salary-vouchers, founder 4 Dec 2026; a tab of the Book pages, tied to the 5th salary task).
 // Steps: 1. Upload (salary sheet + advances, employees in / left out) · 2. Approve (ledgers, the Journal as Tally shows it) ·
-// 3. Download (Tally XML + check guide, every XML kept). Employer PF / ESI and the Jitin / Saurabh JVs are a separate task.
+// 3. Download (Tally XML + check guide, every XML kept) · 4. Pay (bank payees + ICICI payee file + salary payment file, with Bulk payments). Employer PF / ESI and the Jitin / Saurabh JVs are a separate task.
 // Data: data/salaryVouchers/model.ts (pure), api.ts. Server: routes/salaryVouchers.ts.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -24,8 +24,10 @@ import {
   type ExportRef, type FileRef, type SalaryContext,
 } from '../../data/salaryVouchers/api';
 import { BOOK_TABS, bookHref } from '../booking/bookTabs';
+import { SalaryPayPanel } from './SalaryPayPanel';
+import type { PayBatchRef } from '../../data/salaryVouchers/api';
 
-type Step = 'upload' | 'approve' | 'download';
+type Step = 'upload' | 'approve' | 'download' | 'pay';
 const FIELD = 'min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm';
 const lastMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const monthWords = (m: string) => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
@@ -68,7 +70,7 @@ function DropZone({ title, hint, onFile, busy }: { title: string; hint: string; 
 export function SalaryVouchersPage() {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
-  const step = (['upload', 'approve', 'download'].includes(params.get('step') ?? '') ? params.get('step') : 'upload') as Step;
+  const step = (['upload', 'approve', 'download', 'pay'].includes(params.get('step') ?? '') ? params.get('step') : 'upload') as Step;
   const go = (s: Step) => setParams((p) => { p.set('step', s); return p; }, { replace: true });
   const [month, setMonth] = useState(() => (/^\d{4}-\d{2}$/.test(params.get('month') ?? '') ? params.get('month')! : lastMonth()));
 
@@ -81,6 +83,8 @@ export function SalaryVouchersPage() {
   const [exportedIn, setExportedIn] = useState<{ id: string; at: string } | null>(null);
   const [files, setFiles] = useState<FileRef[]>([]);
   const [exportsDone, setExportsDone] = useState<ExportRef[]>([]);
+  const [payLinks, setPayLinks] = useState<Record<string, string>>({});
+  const [payBatches, setPayBatches] = useState<PayBatchRef[]>([]);
   const [loaded, setLoaded] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
@@ -93,8 +97,8 @@ export function SalaryVouchersPage() {
       setLoadError(null);
       setEmps(d.employees ?? []); setAdvances(d.advances ?? []); setLeave(d.leave ?? {}); setMonthSettings(d.settings);
       setApproved(!!d.approved); setExportedIn(d.exportedIn ?? null); setFiles(d.files ?? []); setExportsDone(d.exports ?? []);
-      setSavedAt(d.savedAt || null);
-      lastSaved.current = JSON.stringify([d.employees ?? [], d.advances ?? [], d.leave ?? {}, d.settings, !!d.approved, d.exportedIn ?? null]);
+      setSavedAt(d.savedAt || null); setPayLinks(d.payLinks ?? {}); setPayBatches(d.payBatches ?? []);
+      lastSaved.current = JSON.stringify([d.employees ?? [], d.advances ?? [], d.leave ?? {}, d.settings, !!d.approved, d.exportedIn ?? null, d.payLinks ?? {}]);
       setLoaded(month);
     }).catch((e: Error) => setLoadError(e.message));
   }, [month]);
@@ -102,14 +106,14 @@ export function SalaryVouchersPage() {
 
   useEffect(() => {
     if (loaded !== month) return;
-    const now = JSON.stringify([emps, advances, leave, monthSettings, approved, exportedIn]);
+    const now = JSON.stringify([emps, advances, leave, monthSettings, approved, exportedIn, payLinks]);
     if (now === lastSaved.current) return;
     const t = setTimeout(() => {
-      saveSalaryMonth(month, { employees: emps, advances, leave, settings: monthSettings, approved, exportedIn })
+      saveSalaryMonth(month, { employees: emps, advances, leave, settings: monthSettings, approved, exportedIn, payLinks })
         .then((r) => { lastSaved.current = now; setSavedAt(r.savedAt); }).catch((e: Error) => toast(`Not saved: ${e.message}`));
     }, 1200);
     return () => clearTimeout(t);
-  }, [emps, advances, leave, monthSettings, approved, exportedIn, loaded, month]);
+  }, [emps, advances, leave, monthSettings, approved, exportedIn, payLinks, loaded, month]);
 
   /** Ledgers: defaults < what past salary Journals used < saved settings < this month's changes. */
   const settings: SalarySettings = useMemo(() => {
@@ -188,7 +192,9 @@ export function SalaryVouchersPage() {
     ? <Button variant="primary" icon={<ArrowRight size={16} />} disabled={!emps.length} onClick={() => go('approve')}>Next: Approve</Button>
     : step === 'approve'
       ? <Button variant="primary" icon={<Check size={16} />} disabled={!balanced || approved || !!exportedIn} onClick={approve}>{approved ? 'Approved' : 'Approve voucher'}</Button>
-      : <Button variant="primary" icon={<Download size={16} />} disabled={!approved || !balanced || !!exportedIn} onClick={() => void exportNow(true)}>Download XML and guide</Button>;
+      : step === 'download'
+        ? <Button variant="primary" icon={<Download size={16} />} disabled={!approved || !balanced || !!exportedIn} onClick={() => void exportNow(true)}>Download XML and guide</Button>
+        : null;
   const pill = exportedIn ? <StatusPill toneName="neutral" dot>In XML · {label}</StatusPill>
     : approved ? <StatusPill toneName="positive" dot>Approved · {label}</StatusPill>
       : <StatusPill toneName={v.issues.length && emps.length ? 'warning' : 'info'} dot>{label}{savedAt ? ` · Saved ${stamp(savedAt)}` : ''}</StatusPill>;
@@ -205,7 +211,7 @@ export function SalaryVouchersPage() {
       <PageHeader
         title="Salary vouchers"
         status={pill}
-        description="Upload the salary sheet and the advances. Approve the salary voucher. Download the Tally XML and the check guide."
+        description="Upload the salary sheet. Approve the salary voucher. Download the Tally XML. Make the ICICI payee and salary payment files."
         help={<ul className="list-disc space-y-1 pl-4">
           <li>One Journal for the month, dated the last day: Dr salary expense, Cr PF, ESI, TDS, professional tax, advances and net pay.</li>
           <li>Employer PF and ESI, and the JVs for Jitin & Co. and Saurabh, are a separate task. They are not in this voucher.</li>
@@ -228,6 +234,7 @@ export function SalaryVouchersPage() {
             { id: 'upload', label: `1. Upload · ${emps.length}` },
             { id: 'approve', label: `2. Approve${v.issues.length && emps.length ? ` · ${v.issues.length}` : ''}` },
             { id: 'download', label: '3. Download' },
+            { id: 'pay', label: '4. Pay' },
           ]} />
         </div>
         {loadError ? <ErrorBox onRetry={load}>The saved work for {label} did not load. {loadError}</ErrorBox>
@@ -328,6 +335,11 @@ export function SalaryVouchersPage() {
                     {approved && !exportedIn && <Button onClick={() => setApproved(false)}>Remove approval</Button>}
                   </div>
                 </div>
+              )}
+
+              {step === 'pay' && (
+                <SalaryPayPanel month={month} label={label} employees={v.included} approved={approved}
+                  links={payLinks} onLinks={setPayLinks} batches={payBatches} onBatch={(b) => setPayBatches((c) => [...c, b])} />
               )}
 
               {step === 'download' && (

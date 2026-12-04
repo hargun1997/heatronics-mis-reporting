@@ -45,7 +45,16 @@ interface MonthDoc {
   month: string; savedAt: string; savedBy?: string;
   employees: unknown[]; advances: unknown[]; leave: Record<string, boolean>; settings: Record<string, unknown> | null;
   approved: boolean; exportedIn?: { id: string; at: string } | null; files: FileRef[]; exports: ExportRef[];
+  /** Employee id → saved ICICI payee id (chosen on the Pay step). */
+  payLinks?: Record<string, string>;
+  /** The salary payment files made on the Pay step (bulk payment batch ids). */
+  payBatches?: { id: string; at: string; count: number; totalPaise: number }[];
 }
+const cleanLinks = (v: unknown): Record<string, string> => {
+  if (!v || typeof v !== 'object') return {};
+  return Object.fromEntries(Object.entries(v as Record<string, unknown>).slice(0, 3000)
+    .filter(([k, x]) => typeof x === 'string' && k.length <= 80 && x.length <= 60).map(([k, x]) => [k, x as string]));
+};
 const EMPTY = (month: string): MonthDoc => ({ month, savedAt: '', employees: [], advances: [], leave: {}, settings: null, approved: false, exportedIn: null, files: [], exports: [] });
 
 router.get('/month/:month', h(async (req, res) => {
@@ -66,8 +75,21 @@ router.put('/month/:month', h(async (req, res) => {
     employees: b.employees as unknown[], advances: Array.isArray(b.advances) ? b.advances : [],
     leave: typeof b.leave === 'object' && b.leave ? b.leave : {}, settings: typeof b.settings === 'object' ? b.settings ?? null : null,
     approved: b.approved === true, exportedIn: b.exportedIn ?? null,
+    ...(b.payLinks !== undefined ? { payLinks: cleanLinks(b.payLinks) } : {}),
   }));
   res.json({ savedAt });
+}));
+
+// A salary payment file was made on the Pay step: kept on the month (the batch itself lives in payments/batch-<id>).
+router.post('/pay-batch/:month', h(async (req, res) => {
+  const month = String(req.params.month);
+  if (!MONTH.test(month)) return res.status(400).json({ error: 'Month must be YYYY-MM.' });
+  const b = (req.body ?? {}) as { id?: unknown; count?: unknown; totalPaise?: unknown };
+  const id = typeof b.id === 'string' && /^PB\d{6}[A-Z0-9]{4}$/.test(b.id) ? b.id : '';
+  if (!id) return res.status(400).json({ error: 'Bad batch id.' });
+  const ref = { id, at: new Date().toISOString(), count: Number(b.count) || 0, totalPaise: Number(b.totalPaise) || 0 };
+  await updateJson<MonthDoc>(`salary-vouchers/${month}`, EMPTY(month), (cur) => ({ ...EMPTY(month), ...cur, payBatches: [...(cur.payBatches ?? []), ref].slice(-20) }));
+  res.json(ref);
 }));
 
 router.put('/settings', h(async (req, res) => {

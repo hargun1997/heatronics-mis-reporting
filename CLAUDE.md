@@ -947,6 +947,17 @@ Jitin & Co. / Saurabh JVs are NOT in it (own task, by hand). Pure `client/src/da
 **Tasks (calendar v5):** `live` panels (`pages/work/VoucherTaskPanels.tsx`): 3rd expense invoices → `expense-vouchers`, weekly bank + 4th
 banks → `bank-vouchers`, 5th salary → `salary-vouchers` (each shows that month's work + opens the tool with `?month=` / `?bank=`); new task
 `cal-m05-statutory-jv` "Employer PF and ESI, and the Jitin and Saurabh JVs" (by hand, after the salary task). `LIVE_KINDS` in workStore.ts.
+**Salary → Bulk payments (founder, 4 Dec 2026: "salary booking should work in tandem with bulk payments"):** step 4 "Pay" on Salary vouchers
+(`pages/accounts/SalaryPayPanel.tsx`, pure `data/salaryVouchers/pay.ts`, test `server/test/salaryPay.test.ts`). The salary sheet's bank columns
+(account as text, IFSC) are read into `Employee.account` / `ifsc`. Each employee links to a saved ICICI payee: the choice on the page (`payLinks` on the
+month doc; a `new|<account>|<ifsc>` id follows its account once CIB gives the payee its own id), else the same account, else a clear name (≥ 0.85, 0.1 above
+the next; never a name to a different sheet account). States: Ready to pay (Active) · Bank details saved (Pending registration) · Sent to ICICI · not Active
+· No bank details. "Add bank details" → `POST /api/payments/payees/add` (pure `addPayees` in routes/payments.ts: checked, an account already on the list is not
+added, saved as "Pending registration" with email / mobile / from); "Download payee file" = Bene_Reg_Format of the pending ones → `POST /api/payments/payees/sent`
+("Sent to ICICI"); a CIB payee upload (`PUT /payees`, `mergeUpload`) keeps pending payees CIB does not hold yet. "Download payment file" (voucher approved
+first) = the Bulk payments file for Active payees only, net pay, remark "Salary <Mon YYYY>", saved as a normal batch (`note`) + `POST
+/api/salary-vouchers/pay-batch/:month` (`payBatches` on the month; a second file asks first). Bulk payments → New payees: "Save to the payee list" (same
+pending flow) + "Waiting for ICICI" table with its payee file. Shared client calls `data/payments/api.ts`; debit account = the same localStorage key.
 **Only Tally's own masters (founder, 4 Dec 2026: "you will not create new voucher types or ledgers"):** every voucher tool takes ledgers from
 the Tally masters (Tally health) and voucher types from the stored Day Books (`voucherTypes` = every type used, 12 months; the voucher type is a
 select, never free text). Expense vouchers: voucher type = the party's past type (`Learned.voucherType` / `creditType`) → `Purchase-Expense<-STATE>`

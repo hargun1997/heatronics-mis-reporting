@@ -11,7 +11,7 @@ import { BatchSection } from '../../components/payments/BatchSection';
 import { downloadPaymentFiles } from '../../data/payments/workbook';
 import { btnSecondary } from '../../components/payments/shared';
 import { fmtWhen } from '../../components/payments/util';
-import { isActive, maskAccount, type Payee, type PayeeList } from '../../data/payments/payees';
+import { isActive, isPending, maskAccount, type Payee, type PayeeList } from '../../data/payments/payees';
 import { buildPaymentRows, inr, type BatchRow } from '../../data/payments/batch';
 import type { PayMode } from '../../data/payments/iciciFormats';
 import { StatusPill } from '../../components/ui/StatusPill';
@@ -23,7 +23,7 @@ const short = (paise: number) => { const r = paise / 100; return r >= 1e7 ? `₹
 type View = 'pay' | 'payees' | 'new' | 'past';
 
 const CIB_PAY = ['Log in to ICICI CIB. Open BizPay360.', 'Open Validate File for Upload. Upload the .xlsx (or .csv). Fix each row it refuses.', 'Open Payment File Upload. Upload the same file.', 'Open File Status Enquiry. Wait until the file shows Processed.', 'A second user opens Authorise Payment, checks the total and authorises.'];
-const CIB_NEW = ['In CIB, open Bulk Payee Registration.', 'Upload the Bene_Reg_Format file from the New payees tab.', 'A second user authorises it.', 'Wait for the ICICI cooling period. Pay only when Status = Active.', 'Download the payee list again. Upload it in the Payees tab.'];
+const CIB_NEW = ['In CIB, open Bulk Payee Registration.', 'Upload the Bene_Reg_Format file from the New payees tab (or Salary vouchers → Pay).', 'A second user authorises it.', 'Wait for the ICICI cooling period. Pay only when Status = Active.', 'Download the payee list again. Upload it in the Payees tab.'];
 
 interface BatchSummary { id: string; createdAt: string; by: string; byVerified: boolean; date: string; count: number; totalPaise: number; debitLast4: string }
 interface StoredBatch extends BatchSummary { debitAccount: string; rows: { payeeId: string; name: string; account: string; ifsc: string | null; amountPaise: number; mode: PayMode; remark: string }[] }
@@ -57,6 +57,7 @@ export function BulkPaymentsPage() {
 
   const payees = list?.payees ?? [];
   const active = payees.filter(isActive).length;
+  const waiting = payees.filter(isPending).length;
   const cur: View = view ?? (payees.length ? 'pay' : 'payees');
   const last = batches[0];
 
@@ -70,7 +71,7 @@ export function BulkPaymentsPage() {
         tabs={list ? [
           { id: 'pay', label: 'Make a batch' },
           { id: 'payees', label: 'Payees', count: payees.length },
-          { id: 'new', label: 'New payees' },
+          { id: 'new', label: 'New payees', count: waiting || undefined },
           { id: 'past', label: 'Past batches', count: batches.length },
         ] : undefined}
         tab={cur} onTab={(id) => setView(id as View)}
@@ -85,12 +86,12 @@ export function BulkPaymentsPage() {
             {payees.length > 0 && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <KpiTile label="Payees saved" value={payees.length} sub={list.savedAt ? `List from ${fmtWhen(list.savedAt)}` : 'Upload the list from CIB'} />
               <KpiTile label="Active" value={active} sub="Only these can be paid" />
-              <KpiTile label="Not active" value={payees.length - active} tone={payees.length - active > 0 ? 'warning' : 'default'} sub="Wait for ICICI to activate" />
+              <KpiTile label="Not active" value={payees.length - active} tone={payees.length - active > 0 ? 'warning' : 'default'} sub={waiting ? `${waiting} added here, waiting for ICICI` : 'Wait for ICICI to activate'} />
               <KpiTile label="Last batch" value={last ? short(last.totalPaise) : 'None'} sub={last ? `${last.count} payments · ${fmtWhen(last.createdAt)}` : 'No batch made yet'} />
             </div>}
             {cur === 'pay' && <BatchSection payees={payees} onSaved={loadBatches} />}
             {cur === 'payees' && <PayeesSection list={list} onSaved={setList} />}
-            {cur === 'new' && <NewPayeesSection saved={payees} />}
+            {cur === 'new' && <NewPayeesSection saved={payees} onList={setList} />}
             {cur === 'past' && (
               <Panel title="Past batches" count={batches.length} flush>
                 {batches.length ? (
