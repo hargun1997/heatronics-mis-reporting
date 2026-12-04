@@ -19,19 +19,21 @@ import { confirmDialog, toast } from '../../components/ui/feedback';
 import { dayLabel, inrFull, inrShort } from '../../utils/money';
 import { loadXlsx } from '../../utils/xlsxLazy';
 import {
-  balanced, buildVouchers, checkSteps, crTotal, drTotal, gstOf, HEADS, headSums, ledgerMoves, sampleBills,
-  SETTLE_WORDS, stateOf, TAX_WORDS, type Bill, type Ctx, type Head, type Voucher, type VoucherStatus,
+  balanced, buildVouchers, checkSteps, gstOf, HEADS, headSums, ledgerMoves, sampleBills,
+  mergeOverride, SETTLE_WORDS, stateOf, TAX_WORDS, type Bill, type Ctx, type Head, type OverrideChange, type Voucher, type VoucherStatus,
 } from '../../data/expenseVouchers/model';
 import { checkGuide, exportable, tallyXml } from '../../data/expenseVouchers/exports';
-import { loadContext, loadMonth, readFile, saveMonth, type Context, type UpFile } from '../../data/expenseVouchers/api';
+import { getExport, getFile, loadContext, loadMonth, readFile, saveExport, saveMonth, type Context, type ExportRef, type GuideSheet, type UpFile } from '../../data/expenseVouchers/api';
+import { TallyVoucher } from './expenseVoucherParts';
 
 type Step = 'upload' | 'check' | 'download';
-type Filter = 'check' | 'ready' | 'skip' | 'all';
+type Filter = 'check' | 'ready' | 'skip' | 'exported' | 'all';
 
 const STATUS: Record<VoucherStatus, { word: string; tone: PillTone }> = {
   ready: { word: 'Ready', tone: 'positive' },
   check: { word: 'Check', tone: 'warning' },
   skip: { word: 'Not booked', tone: 'neutral' },
+  exported: { word: 'In XML', tone: 'info' },
 };
 const TAX_TONE: Record<Voucher['tax']['kind'], PillTone> = {
   igst: 'info', 'cgst-sgst': 'info', 'rcm-igst': 'brand', 'rcm-cgst-sgst': 'brand', none: 'neutral',
@@ -41,6 +43,13 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const lastMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const timeWords = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 const r2 = (n: number) => Math.round(n * 100) / 100;
+
+function saveGuide(X: Awaited<ReturnType<typeof loadXlsx>>, sheets: GuideSheet[], name: string) {
+  const wb = X.utils.book_new();
+  for (const s of sheets) X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(s.rows), s.name);
+  X.writeFile(wb, name);
+}
+const stamp = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 function save(name: string, data: BlobPart, type: string) {
   const url = URL.createObjectURL(new Blob([data], { type }));
@@ -98,13 +107,13 @@ function HeadCard({ head, files, bills, toCheck, onAdd, onOpen }: {
 
 const FIELD = 'min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm tabular-nums';
 
-function VoucherDrawer({ v, ledgers, onClose, onAccept, onSkip, onEdit }: {
-  v: Voucher | null; ledgers: string[]; onClose: () => void; onAccept: (id: string) => void; onSkip: (id: string) => void;
-  onEdit: (id: string, change: Partial<Bill>) => void;
+function VoucherDrawer({ v, ledgers, voucherTypes, onClose, onAccept, onSkip, onEdit, onOverride, onBookAgain }: {
+  v: Voucher | null; ledgers: string[]; voucherTypes: string[]; onClose: () => void; onAccept: (id: string) => void; onSkip: (id: string) => void;
+  onBookAgain: (id: string) => void;
+  onEdit: (id: string, change: Partial<Bill>) => void; onOverride: (id: string, change: OverrideChange | null) => void;
 }) {
   if (!v) return null;
   const b = v.bill;
-  const exp = v.lines.find((l) => l.kind === 'expense');
   const money = (k: 'taxable' | 'igst' | 'cgst' | 'sgst', label: string) => (
     <label className="block">
       <span className="text-xs text-slate-600">{label}</span>
@@ -115,13 +124,17 @@ function VoucherDrawer({ v, ledgers, onClose, onAccept, onSkip, onEdit }: {
   return (
     <Drawer open onClose={onClose} width={580} title={b.supplier} subtitle={`Bill ${b.billNo || 'not read'} · ${b.date ? dayLabel(b.date) : 'no date'}`}
       badges={<><StatusPill size="sm" toneName={STATUS[v.status].tone} dot>{STATUS[v.status].word}</StatusPill><StatusPill size="sm" toneName={TAX_TONE[v.tax.kind]}>{TAX_WORDS[v.tax.kind]}</StatusPill></>}
-      footer={<>
+      footer={v.status === 'exported' ? <>
+        <Button onClick={() => onBookAgain(v.id)}>Put back in the next XML</Button>
+        <Button variant="primary" onClick={onClose}>Close</Button>
+      </> : <>
         {v.status !== 'skip' ? <Button onClick={() => onSkip(v.id)}>Do not book</Button> : <Button onClick={onClose}>Close</Button>}
         <Button variant="primary" icon={<Check size={16} />} disabled={!balanced(v)} onClick={() => onAccept(v.id)}>
           {v.status === 'ready' ? 'Keep in file' : v.status === 'skip' ? 'Book it' : 'Accept voucher'}
         </Button>
       </>}>
       <div className="space-y-4">
+        {b.exportedIn && <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800">In the XML downloaded on {stamp(b.exportedIn.at)}. It stays out of the next XML.</p>}
         {v.issues.length > 0 && (
           <Panel title="Check these" count={v.issues.length}>
             <ol className="space-y-2">
@@ -156,28 +169,17 @@ function VoucherDrawer({ v, ledgers, onClose, onAccept, onSkip, onEdit }: {
           <p className="mt-3 flex justify-between text-sm"><span className="text-slate-600">Bill total · {SETTLE_WORDS[v.head.settle]}</span><span className="font-semibold tabular-nums">{inrFull(b.total)}</span></p>
           <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800"><span className="font-semibold">{TAX_WORDS[v.tax.kind]}: </span>{v.tax.why}</p>
         </Panel>
-        <Panel title={`Voucher · ${v.voucherType}`} flush
-          action={balanced(v) ? <StatusPill size="sm" toneName="positive" dot>Debit = Credit</StatusPill> : <StatusPill size="sm" toneName="critical" dot>Not balanced</StatusPill>}>
-          <DataTable label="Voucher lines" limit={0} rowKey={(l, i) => l.ledger + i} rows={v.lines}
-            columns={[
-              { key: 'ledger', label: 'Ledger', main: true, cell: (l) => l.ledger },
-              { key: 'dr', label: 'Debit (₹)', num: true, cell: (l) => (l.side === 'Dr' ? inrFull(l.amount) : '') },
-              { key: 'cr', label: 'Credit (₹)', num: true, cell: (l) => (l.side === 'Cr' ? inrFull(l.amount) : '') },
-            ]}
-            total={{ ledger: 'Total', dr: inrFull(drTotal(v)), cr: inrFull(crTotal(v)) }} />
-          <div className="border-t border-slate-200 p-4">
-            <label className="block text-label font-medium text-slate-700" htmlFor="exp-ledger">Expense ledger</label>
-            <input id="exp-ledger" list="ev-ledgers" defaultValue={exp?.ledger} key={`${b.id}-l-${exp?.ledger}`}
-              onBlur={(e) => { const x = e.target.value.trim(); if (x && x !== exp?.ledger) onEdit(b.id, { pastLedger: { ledger: x, count: b.pastLedger?.count ?? 0 } }); }}
-              className="mt-1 min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm" />
-            <datalist id="ev-ledgers">{ledgers.map((n) => <option key={n} value={n} />)}</datalist>
-            <p className="mt-1 text-xs text-slate-600">
-              {b.learned?.pastLedger ? `Used in ${b.learned.pastLedger.count} of ${b.learned.pastVouchers} past vouchers of this party.`
-                : b.learned ? 'No past voucher of this party. Head default used.' : 'Head default used.'}
-              {b.learned?.partyLedger ? ` Party in Tally: ${b.learned.partyLedger} (by ${b.learned.partyHow === 'gstin' ? 'GSTIN' : 'name'}).` : ''}
-            </p>
-          </div>
-        </Panel>
+        <section>
+          <h3 className="mb-2 text-sm font-semibold text-slate-900">Voucher as Tally will show it</h3>
+          <TallyVoucher v={v} edit voucherTypes={voucherTypes}
+            onChange={(c) => onOverride(b.id, c)} onReset={() => onOverride(b.id, null)} />
+          <datalist id="ev-ledgers">{ledgers.map((n) => <option key={n} value={n} />)}</datalist>
+          <p className="mt-2 text-xs text-slate-600">
+            {b.learned?.pastLedger ? `Expense ledger used in ${b.learned.pastLedger.count} of ${b.learned.pastVouchers} past vouchers of this party.`
+              : b.learned ? 'No past voucher of this party. Head default used.' : 'Head default used.'}
+            {b.learned?.partyLedger ? ` Party in Tally: ${b.learned.partyLedger} (by ${b.learned.partyHow === 'gstin' ? 'GSTIN' : 'name'}).` : ''}
+          </p>
+        </section>
       </div>
     </Drawer>
   );
@@ -196,6 +198,8 @@ export function ExpenseVouchersPage() {
   const [accepted, setAccepted] = useState<Set<string>>(new Set());
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState<Filter>('check');
+  const [asCards, setAsCards] = useState(false);
+  const [cardLimit, setCardLimit] = useState(12);
   const [openId, setOpenId] = useState<string | null>(null);
   const [openHead, setOpenHead] = useState<string | null>(null);
   const [sample, setSample] = useState(false);
@@ -203,6 +207,7 @@ export function ExpenseVouchersPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [context, setContext] = useState<Context | null>(null);
+  const [exportsDone, setExportsDone] = useState<ExportRef[]>([]);
   const pending = useRef<Map<string, File>>(new Map());
   const queue = useRef<Promise<void>>(Promise.resolve());
   const lastSaved = useRef('');
@@ -216,6 +221,7 @@ export function ExpenseVouchersPage() {
       setBills(doc.bills ?? []);
       setFiles((doc.files ?? []).map((f) => (f.state === 'reading' || f.state === 'waiting' ? { ...f, state: 'failed', error: 'Reading stopped. Add the file again.' } : f)));
       setAccepted(new Set(doc.accepted ?? []));
+      setExportsDone(doc.exports ?? []);
       setSkipped(new Set(doc.skipped ?? []));
       setSavedAt(doc.savedAt || null);
       lastSaved.current = snap(doc.files ?? [], doc.bills ?? [], doc.accepted ?? [], doc.skipped ?? []);
@@ -240,6 +246,7 @@ export function ExpenseVouchersPage() {
   const ctx: Ctx | undefined = useMemo(() => (context && !sample ? { tax: context.tax, known: new Set(context.ledgers) } : undefined), [context, sample]);
   const vouchers = useMemo(() => buildVouchers(bills, new Set(), ctx).map((v): Voucher => {
     if (skipped.has(v.id)) return { ...v, status: 'skip' };
+    if (v.status === 'exported') return v;
     if (accepted.has(v.id) && v.status !== 'ready') return { ...v, status: 'ready' };
     return v;
   }), [bills, accepted, skipped, ctx]);
@@ -248,6 +255,7 @@ export function ExpenseVouchersPage() {
     check: vouchers.filter((v) => v.status === 'check').length,
     ready: vouchers.filter((v) => v.status === 'ready').length,
     skip: vouchers.filter((v) => v.status === 'skip').length,
+    exported: vouchers.filter((v) => v.status === 'exported').length,
   };
   const inFile = exportable(vouchers);
   const total = inFile.reduce((a, v) => a + v.bill.total, 0);
@@ -257,37 +265,56 @@ export function ExpenseVouchersPage() {
   const setFile = (f: { name: string; headId: string }, change: Partial<UpFile>) =>
     setFiles((cur) => cur.map((x) => (x.name === f.name && x.headId === f.headId ? { ...x, ...change } : x)));
 
-  const readOne = (headId: string, file: File) => {
-    const key = `${headId}|${file.name}`;
+  const readOne = (headId: string, file: File, name: string) => {
+    const key = `${headId}|${name}`;
+    const forMonth = month;
     pending.current.set(key, file);
     queue.current = queue.current.then(async () => {
-      setFile({ name: file.name, headId }, { state: 'reading', error: undefined });
+      setFile({ name, headId }, { state: 'reading', error: undefined });
       try {
-        const got = await readFile(headId, file);
-        setBills((cur) => [...cur.filter((b) => !(b.file === file.name && b.headId === headId)), ...got]);
-        setFile({ name: file.name, headId }, got.length ? { state: 'read' } : { state: 'failed', error: 'No bill found in this file.' });
+        const got = await readFile(forMonth, headId, file, name);
+        setBills((cur) => [...cur.filter((b) => !(b.file === name && b.headId === headId)), ...got.bills]);
+        setFile({ name, headId }, got.bills.length ? { state: 'read', fileId: got.fileId, at: new Date().toISOString() } : { state: 'failed', fileId: got.fileId, error: 'No bill found in this file.' });
       } catch (e) {
-        setFile({ name: file.name, headId }, { state: 'failed', error: e instanceof Error ? e.message : 'Read failed.' });
+        setFile({ name, headId }, { state: 'failed', error: e instanceof Error ? e.message : 'Read failed.' });
       }
     });
+  };
+  /** A second file with the same name never replaces the first: it gets " (2)", " (3)" … */
+  const uniqueName = (headId: string, name: string, taken: Set<string>) => {
+    if (!taken.has(`${headId}|${name}`)) return name;
+    const dot = name.lastIndexOf('.');
+    const base = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
+    let i = 2;
+    while (taken.has(`${headId}|${base} (${i})${ext}`)) i++;
+    return `${base} (${i})${ext}`;
   };
 
   const addFiles = (headId: string, list: FileList) => {
     if (sample) { toast('Close the sample first. Select Clear sample.'); return; }
     if (context && !context.configured) { toast('Claude is not connected on the server. Files cannot be read.'); return; }
-    const add = [...list];
-    setFiles((cur) => [
-      ...cur.filter((x) => !add.some((a) => a.name === x.name && x.headId === headId)),
-      ...add.map((f) => ({ name: f.name, size: f.size, headId, state: 'waiting' as const })),
-    ]);
-    add.forEach((f) => readOne(headId, f));
+    const taken = new Set(files.map((f) => `${f.headId}|${f.name}`));
+    const add = [...list].map((f) => { const name = uniqueName(headId, f.name, taken); taken.add(`${headId}|${name}`); return { f, name }; });
+    setFiles((cur) => [...cur, ...add.map(({ f, name }) => ({ name, size: f.size, headId, state: 'waiting' as const }))]);
+    add.forEach(({ f, name }) => readOne(headId, f, name));
+    if (add.some(({ f, name }) => f.name !== name)) toast('A file with the same name is already here. The new file is kept as a copy. Nothing is replaced.');
     toast(`Reading ${plural(add.length, 'file')} for ${HEADS.find((h) => h.id === headId)?.label}.`);
   };
   const retry = (f: UpFile) => {
     const file = pending.current.get(`${f.headId}|${f.name}`);
-    if (file) readOne(f.headId, file); else toast('Add the file again. The page does not keep the file after a reload.');
+    if (file) readOne(f.headId, file, f.name); else toast('Add the file again. The page does not keep the file after a reload.');
   };
-  const removeFile = (f: UpFile) => {
+  const openOriginal = async (f: UpFile) => {
+    if (!f.fileId) return;
+    try {
+      const x = await getFile(month, f.fileId);
+      const bytes = Uint8Array.from(atob(x.data), (c) => c.charCodeAt(0));
+      save(x.name, bytes, x.mime);
+    } catch (e) { toast(e instanceof Error ? e.message : 'The file did not download.'); }
+  };
+  const removeFile = async (f: UpFile) => {
+    const n = bills.filter((b) => b.file === f.name && b.headId === f.headId).length;
+    if (n && !(await confirmDialog({ title: `Remove ${f.name}?`, body: `Its ${plural(n, 'voucher')} leave this page. The original file stays stored.`, confirm: 'Remove', danger: true }))) return;
     setFiles((cur) => cur.filter((x) => !(x.name === f.name && x.headId === f.headId)));
     setBills((cur) => cur.filter((b) => !(b.file === f.name && b.headId === f.headId)));
   };
@@ -301,6 +328,14 @@ export function ExpenseVouchersPage() {
     return x;
   }));
 
+  const override = (id: string, change: OverrideChange | null) => setBills((cur) => cur.map((b) => {
+    if (b.id !== id) return b;
+    const next = change ? mergeOverride(b.override, change) : undefined;
+    const x = { ...b };
+    if (next) x.override = next; else delete x.override;
+    return x;
+  }));
+
   const showSample = () => {
     const s = sampleBills();
     const seen = new Set<string>();
@@ -311,27 +346,50 @@ export function ExpenseVouchersPage() {
   };
   const clearMonth = async () => {
     if (sample) { load(); return; }
-    if (!(await confirmDialog({ title: `Clear ${label}?`, body: 'This removes every file and voucher of this month from the page. Tally does not change.', confirm: 'Clear month', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Clear ${label}?`, body: 'This removes every file and voucher of this month from the page. The original files and the XML history stay stored. Tally does not change.', confirm: 'Clear month', danger: true }))) return;
     setFiles([]); setBills([]); setAccepted(new Set()); setSkipped(new Set());
   };
 
-  const downloadXml = () => {
-    save(`Expense vouchers ${label}.xml`, tallyXml(vouchers), 'application/xml');
-    toast(`Tally XML with ${plural(inFile.length, 'voucher')} downloaded.`);
+  /** Download the XML (and the guide), keep both on the server, and mark the bills "In XML" so the next file leaves them out. */
+  const exportNow = async (withGuide: boolean) => {
+    if (!inFile.length) return;
+    const xml = tallyXml(vouchers);
+    const guide = checkGuide(vouchers, label);
+    const ids = inFile.map((v) => v.id);
+    const total = inFile.reduce((a, v) => a + v.bill.total, 0);
+    const n0 = exportsDone.length + 1;
+    save(`Expense vouchers ${label} (${n0}).xml`, xml, 'application/xml');
+    if (withGuide) saveGuide(await loadXlsx(), guide, `Check guide ${label} (${n0}).xlsx`);
+    if (sample) { toast(`Sample XML with ${plural(ids.length, 'voucher')} downloaded. Sample files are not kept.`); return; }
+    try {
+      const ref = await saveExport(month, { xml, guide, ids, total });
+      setExportsDone((cur) => [...cur, ref]);
+      const mark = new Set(ids);
+      setBills((cur) => cur.map((b) => (mark.has(b.id) ? { ...b, exportedIn: { id: ref.id, at: ref.at } } : b)));
+      toast(`XML ${n0} with ${plural(ids.length, 'voucher')} downloaded and kept. These bills stay out of the next XML.`);
+    } catch (e) {
+      toast(`Downloaded, but not kept: ${e instanceof Error ? e.message : 'save failed'}. Do not import it twice.`);
+    }
   };
-  const downloadGuide = async () => {
-    const X = await loadXlsx();
-    const wb = X.utils.book_new();
-    for (const s of checkGuide(vouchers, label)) X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(s.rows), s.name);
-    X.writeFile(wb, `Check guide ${label}.xlsx`);
-    toast('Check guide downloaded.');
+  const downloadGuide = async () => { saveGuide(await loadXlsx(), checkGuide(vouchers, label), `Check guide ${label}.xlsx`); toast('Check guide downloaded.'); };
+  const pastDownload = async (r: ExportRef, what: 'xml' | 'guide', i: number) => {
+    try {
+      const x = await getExport(month, r.id);
+      if (what === 'xml') save(`Expense vouchers ${label} (${i}).xml`, x.xml, 'application/xml');
+      else saveGuide(await loadXlsx(), x.guide, `Check guide ${label} (${i}).xlsx`);
+    } catch (e) { toast(e instanceof Error ? e.message : 'The file did not download.'); }
+  };
+  const bookAgain = async (id: string) => {
+    if (!(await confirmDialog({ title: 'Put this bill back in the next XML?', body: 'Do this only if the old XML was not imported into Tally. Else the bill is booked twice.', confirm: 'Put back' }))) return;
+    setBills((cur) => cur.map((b) => { if (b.id !== id) return b; const x = { ...b }; delete x.exportedIn; return x; }));
+    setOpenId(null);
   };
 
   const primary = step === 'upload'
     ? <Button variant="primary" icon={<ArrowRight size={16} />} onClick={() => go('check')} disabled={!bills.length}>Check {plural(vouchers.length, 'voucher')}</Button>
     : step === 'check'
       ? <Button variant="primary" icon={<ArrowRight size={16} />} onClick={() => go('download')}>Next: Download</Button>
-      : <Button variant="primary" icon={<Download size={16} />} onClick={() => { downloadXml(); void downloadGuide(); }} disabled={!inFile.length}>Download both files</Button>;
+      : <Button variant="primary" icon={<Download size={16} />} onClick={() => void exportNow(true)} disabled={!inFile.length}>Download both files</Button>;
 
   const status = sample
     ? <StatusPill toneName="info" dot>Sample data · {label}</StatusPill>
@@ -358,10 +416,12 @@ export function ExpenseVouchersPage() {
           <li>The ledger comes from past vouchers of the same party in the stored Tally books ({context?.periods.length ? context.periods.join(' to ') : 'none stored'}).</li>
           <li>A bill number that is already booked in Tally is not booked again.</li>
           <li>The work of each month is saved. Tally does not change until you import the XML.</li>
+          <li>Every uploaded file is kept. A file with the same name is added as a copy, never replaced.</li>
+          <li>Every XML you download is kept with its guide. Its bills stay out of the next XML.</li>
         </ul>}
         actions={<>
           <label className="sr-only" htmlFor="ev-month">Month</label>
-          <input id="ev-month" type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)}
+          <input id="ev-month" type="month" value={month} disabled={reading > 0} title={reading ? 'Wait until the files are read.' : undefined} onChange={(e) => e.target.value && setMonth(e.target.value)}
             className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm" />
           {primary}
         </>}
@@ -408,17 +468,34 @@ export function ExpenseVouchersPage() {
 
               {step === 'check' && (
                 <Panel className="mt-4" title="Vouchers" count={shown.length} flush
-                  action={<SegmentedControl size="sm" aria-label="Show" value={filter} onChange={setFilter} options={[
-                    { id: 'check', label: `To check ${n.check}` },
-                    { id: 'ready', label: `Ready ${n.ready}` },
-                    { id: 'skip', label: `Not booked ${n.skip}` },
-                    { id: 'all', label: 'All' },
-                  ]} />}>
-                  {shown.length ? (
+                  action={<span className="flex flex-wrap items-center gap-2">
+                    <SegmentedControl size="sm" aria-label="Show" value={filter} onChange={(f) => { setFilter(f); setCardLimit(12); }} options={[
+                      { id: 'check', label: `To check ${n.check}` },
+                      { id: 'ready', label: `Ready ${n.ready}` },
+                      { id: 'skip', label: `Not booked ${n.skip}` },
+                      { id: 'exported', label: `In XML ${n.exported}` },
+                      { id: 'all', label: 'All' },
+                    ]} />
+                    <Button size="sm" variant="text" onClick={() => setAsCards((x) => !x)}>{asCards ? 'Show as table' : 'Show as vouchers'}</Button>
+                  </span>}>
+                  {shown.length && asCards ? (
+                    <div className="p-4">
+                      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                        {shown.slice(0, cardLimit).map((v) => (
+                          <div key={v.id} role="button" tabIndex={0} aria-label={`Open voucher ${v.bill.billNo || v.bill.supplier}`}
+                            onClick={() => setOpenId(v.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenId(v.id); } }}
+                            className="cursor-pointer rounded-xl outline-none transition-shadow hover:shadow-pop focus-visible:ring-2 focus-visible:ring-accent-500">
+                            <TallyVoucher v={v} />
+                          </div>
+                        ))}
+                      </div>
+                      {shown.length > cardLimit && <Button className="mt-3" size="sm" onClick={() => setCardLimit((x) => x + 12)}>Show {Math.min(12, shown.length - cardLimit)} more of {shown.length - cardLimit}</Button>}
+                    </div>
+                  ) : shown.length ? (
                     <DataTable label="Vouchers" rows={shown} rowKey={(v) => v.id} onRow={(v) => setOpenId(v.id)} minWidth={860}
                       columns={[
                         { key: 'bill', label: 'Bill', main: true, cell: (v) => <span><span className="block font-medium text-slate-900">{v.bill.supplier}</span><span className="font-mono text-xs text-slate-600">{v.bill.billNo || 'No bill number'}</span></span> },
-                        { key: 'head', label: 'Head', quiet: true, wideOnly: true, cell: (v) => v.head.label },
+                        { key: 'type', label: 'Voucher type', quiet: true, wideOnly: true, cell: (v) => <span><span className="block">{v.voucherType}</span><span className="text-xs text-slate-500">{v.head.label}{v.bill.override ? ' · changed' : ''}</span></span> },
                         { key: 'tax', label: 'Tax', cell: (v) => <StatusPill size="sm" toneName={TAX_TONE[v.tax.kind]}>{TAX_WORDS[v.tax.kind]}</StatusPill> },
                         { key: 'taxable', label: 'Taxable (₹)', num: true, cell: (v) => inrFull(v.bill.taxable) },
                         { key: 'gst', label: 'GST (₹)', num: true, cell: (v) => inrFull(gstOf(v.bill)) },
@@ -442,14 +519,30 @@ export function ExpenseVouchersPage() {
                       <ul className="space-y-3">
                         <li className="flex items-center justify-between gap-3">
                           <span className="min-w-0 text-sm text-slate-800"><span className="block font-semibold text-slate-900">Tally XML</span>{plural(inFile.length, 'voucher')}, debit = credit</span>
-                          <Button size="sm" icon={<Download size={14} />} onClick={downloadXml} disabled={!inFile.length}>XML</Button>
+                          <Button size="sm" icon={<Download size={14} />} onClick={() => void exportNow(false)} disabled={!inFile.length}>XML</Button>
                         </li>
                         <li className="flex items-center justify-between gap-3">
                           <span className="min-w-0 text-sm text-slate-800"><span className="block font-semibold text-slate-900">Check guide</span>Excel, 5 sheets</span>
                           <Button size="sm" icon={<Download size={14} />} onClick={() => void downloadGuide()} disabled={!inFile.length}>Excel</Button>
                         </li>
                       </ul>
-                      {n.check + n.skip > 0 && <p className="mt-3 text-xs text-slate-600">{n.check} to check and {n.skip} not booked stay out of the XML.</p>}
+                      {n.check + n.skip + n.exported > 0 && <p className="mt-3 text-xs text-slate-600">Out of this XML: {n.check} to check, {n.skip} not booked, {n.exported} in an earlier XML.</p>}
+                    </Panel>
+                    <Panel title="XML files downloaded" count={exportsDone.length}>
+                      {exportsDone.length ? (
+                        <ul className="divide-y divide-slate-200">
+                          {exportsDone.map((r, i) => (
+                            <li key={r.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+                              <span className="min-w-0"><span className="block font-medium text-slate-900">XML {i + 1} · {stamp(r.at)}</span>
+                                <span className="text-xs text-slate-600">{plural(r.vouchers, 'voucher')} · {inrShort(r.total)}{r.by ? ` · ${r.by}` : ''}</span></span>
+                              <span className="flex shrink-0 gap-1">
+                                <Button size="sm" variant="text" onClick={() => void pastDownload(r, 'xml', i + 1)}>XML</Button>
+                                <Button size="sm" variant="text" onClick={() => void pastDownload(r, 'guide', i + 1)}>Guide</Button>
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : <p className="text-sm text-slate-600">No XML downloaded for {label} yet. Each download is kept here.</p>}
                     </Panel>
                     <Panel title="Import and check">
                       <ol className="space-y-2">
@@ -493,8 +586,8 @@ export function ExpenseVouchersPage() {
             </>}
       </PageBody>
 
-      <VoucherDrawer v={vouchers.find((v) => v.id === openId) ?? null} ledgers={context?.ledgers ?? []}
-        onClose={() => setOpenId(null)} onAccept={accept} onSkip={skip} onEdit={edit} />
+      <VoucherDrawer v={vouchers.find((v) => v.id === openId) ?? null} ledgers={context?.ledgers ?? []} voucherTypes={context?.voucherTypes ?? []}
+        onClose={() => setOpenId(null)} onAccept={accept} onSkip={skip} onEdit={edit} onOverride={override} onBookAgain={(id) => void bookAgain(id)} />
 
       <Drawer open={!!openHead} onClose={() => setOpenHead(null)} title={HEADS.find((h) => h.id === openHead)?.label} subtitle={plural(headFiles.length, 'file')} width={460}>
         <ul className="divide-y divide-slate-200">
@@ -510,7 +603,8 @@ export function ExpenseVouchersPage() {
                   </span>
                 </span>
                 {f.state === 'failed' && <Button size="sm" variant="text" icon={<RotateCw size={14} />} onClick={() => retry(f)}>Try again</Button>}
-                <Button size="sm" variant="text" icon={<X size={14} />} aria-label={`Remove ${f.name}`} onClick={() => removeFile(f)}>Remove</Button>
+                {f.fileId && <Button size="sm" variant="text" icon={<Download size={14} />} aria-label={`Download ${f.name}`} onClick={() => void openOriginal(f)}>Original</Button>}
+                <Button size="sm" variant="text" icon={<X size={14} />} aria-label={`Remove ${f.name}`} onClick={() => void removeFile(f)}>Remove</Button>
               </li>
             );
           })}

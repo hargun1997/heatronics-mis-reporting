@@ -186,3 +186,10 @@ export function taxLedgers(masters: Pick<TallyMasters, 'ledgers'> | null, vouche
 
 /** Ledger names for the page's check (every master ledger). */
 export const ledgerNames = (masters: Pick<TallyMasters, 'ledgers'> | null) => (masters?.ledgers ?? []).map((l) => l.name);
+
+/** Voucher types for expense bills that the books already use (purchase / journal / debit note), most used first. */
+export function voucherTypes(vouchers: TallyVoucher[]): string[] {
+  const n = new Map<string, number>();
+  for (const v of vouchers) if (!v.cancelled && /purchase|journal|debit note|expense/i.test(v.type)) n.set(v.type, (n.get(v.type) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t).slice(0, 40);
+}

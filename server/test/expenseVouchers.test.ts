@@ -72,3 +72,36 @@ test('check guide ledger totals: debit = credit', () => {
   const sheets = checkGuide(buildVouchers(sampleBills()), 'Nov 2026');
   assert.deepEqual(sheets.map((s) => s.name), ['Steps', 'Ledger totals', 'By head', 'Bills', 'Not in the file']);
 });
+
+test('hand changes: voucher type, any line ledger, tax type, TDS, narration; undo = back to the suggestion', async () => {
+  const { mergeOverride } = await import('../../client/src/data/expenseVouchers/model.ts');
+  let o = mergeOverride(undefined, { voucherType: 'Journal' });
+  o = mergeOverride(o, { ledger: { key: 'igst', name: 'Input IGST @18%', suggested: 'Input IGST' } });
+  o = mergeOverride(o, { tds: null, narration: 'Meta ads Nov' });
+  const v = buildVoucher(bill({ override: o }));
+  assert.equal(v.voucherType, 'Journal');
+  assert.equal(v.lines.find((l) => l.key === 'igst')?.ledger, 'Input IGST @18%');
+  assert.equal(v.lines.find((l) => l.key === 'igst')?.suggested, 'Input IGST');
+  assert.equal(v.tds, null);
+  assert.equal(v.lines.find((l) => l.kind === 'party')?.amount, 1180);
+  assert.equal(v.narration, 'Meta ads Nov');
+  assert.equal(v.status, 'check', 'a changed voucher is checked once more');
+  assert.ok(balanced(v));
+  // A ledger set back to its suggestion drops out of the override.
+  const back = mergeOverride(o, { ledger: { key: 'igst', name: 'Input IGST', suggested: 'Input IGST' } });
+  assert.equal(back?.ledgers, undefined);
+});
+
+test('tax type set by hand: IGST bill booked as CGST + SGST splits the GST in half and still balances', () => {
+  const v = buildVoucher(bill({ override: { tax: 'cgst-sgst' } }));
+  assert.equal(v.tax.kind, 'cgst-sgst');
+  assert.deepEqual(v.lines.filter((l) => l.kind === 'gst').map((l) => l.amount), [90, 90]);
+  assert.ok(balanced(v));
+  assert.match(v.tax.why, /Set by hand/);
+});
+
+test('a bill already in a downloaded XML is "In XML" and stays out of the next XML', () => {
+  const vs = buildVouchers([bill({ id: 'a' }), bill({ id: 'b', billNo: 'B2', exportedIn: { id: 'x-1', at: '2026-12-04T06:00:00Z' } })]);
+  assert.equal(vs[1].status, 'exported');
+  assert.deepEqual(exportable(vs).map((v) => v.id), ['a']);
+});

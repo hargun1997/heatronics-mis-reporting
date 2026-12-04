@@ -90,8 +90,53 @@ export interface Bill {
   notes?: string;
   /** What the stored Tally books say (server read). */
   learned?: Learned;
+  /** Changes made by hand on the page. Each one wins over the suggestion. */
+  override?: Override;
+  /** This bill is in an XML file already downloaded for import. It stays out of the next file. */
+  exportedIn?: { id: string; at: string };
 }
 
+/** Hand changes to one voucher. `ledgers` is keyed by the line key (expense, igst, cgst, sgst, rcm-*, tds, party). */
+export interface Override {
+  voucherType?: string;
+  tax?: TaxKind;
+  /** null = no TDS on this bill. */
+  tds?: { section: string; rate: number } | null;
+  ledgers?: Record<string, string>;
+  narration?: string;
+}
+
+export type OverrideChange = Partial<Override> & { ledger?: { key: string; name: string; suggested: string } };
+
+/** Merge one hand change into the bill's override; a ledger set back to its suggestion is dropped. */
+export function mergeOverride(cur: Override | undefined, change: OverrideChange): Override | undefined {
+  const next: Override = { ...(cur ?? {}) };
+  const { ledger, ...rest } = change;
+  Object.assign(next, rest);
+  if (ledger) {
+    const l = { ...(next.ledgers ?? {}) };
+    if (!ledger.name.trim() || ledger.name.trim() === ledger.suggested) delete l[ledger.key]; else l[ledger.key] = ledger.name.trim();
+    next.ledgers = Object.keys(l).length ? l : undefined;
+  }
+  for (const k of Object.keys(next) as (keyof Override)[]) if (next[k] === undefined || next[k] === '') delete next[k];
+  return Object.keys(next).length ? next : undefined;
+}
+
+export const TDS_CHOICES: { id: string; label: string; tds: { section: string; rate: number } | null }[] = [
+  { id: 'none', label: 'No TDS', tds: null },
+  { id: '194C-1', label: '194C 1% (job work, individual)', tds: { section: '194C', rate: 0.01 } },
+  { id: '194C-2', label: '194C 2% (contract, company)', tds: { section: '194C', rate: 0.02 } },
+  { id: '194H-2', label: '194H 2% (commission)', tds: { section: '194H', rate: 0.02 } },
+  { id: '194J-2', label: '194J 2% (technical)', tds: { section: '194J', rate: 0.02 } },
+  { id: '194J-10', label: '194J 10% (professional)', tds: { section: '194J', rate: 0.1 } },
+  { id: '194I-2', label: '194I 2% (machine rent)', tds: { section: '194I', rate: 0.02 } },
+  { id: '194I-10', label: '194I 10% (building rent)', tds: { section: '194I', rate: 0.1 } },
+];
+export const tdsChoiceId = (t: { section: string; rate: number } | null) =>
+  !t ? 'none' : TDS_CHOICES.find((c) => c.tds && c.tds.section === t.section && Math.abs(c.tds.rate - t.rate) < 1e-9)?.id ?? 'none';
+
+/** Voucher types offered on the page, before the ones Tally has. */
+export const DEFAULT_VOUCHER_TYPES = ['Purchase-Services', 'Purchase-Expense', 'Purchase-Capital', 'Journal'];
 export interface Learned {
   partyLedger?: string;
   partyHow?: 'gstin' | 'name';
@@ -174,8 +219,14 @@ export function detectTax(b: Bill, head: Head): TaxCall {
 // ---------------------------------------------------------------------------------------------------------------------------
 // The voucher for a bill.
 
-export interface Line { side: 'Dr' | 'Cr'; ledger: string; amount: number; kind: 'party' | 'expense' | 'gst' | 'rcm' | 'tds' }
-export type VoucherStatus = 'ready' | 'check' | 'skip';
+export interface Line {
+  side: 'Dr' | 'Cr'; ledger: string; amount: number; kind: 'party' | 'expense' | 'gst' | 'rcm' | 'tds';
+  /** Stable name of the line, for hand changes to its ledger. */
+  key: string;
+  /** The ledger before any hand change. */
+  suggested: string;
+}
+export type VoucherStatus = 'ready' | 'check' | 'skip' | 'exported';
 export interface Voucher {
   id: string;
   bill: Bill;
@@ -197,7 +248,14 @@ const branchSuffix = (gstin: string | null) => {
 
 export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ctx?: Ctx } = {}): Voucher {
   const head = headById(b.headId);
-  const tax = detectTax(b, head);
+  const o = b.override ?? {};
+  const found = detectTax(b, head);
+  let tax: TaxCall = found;
+  if (o.tax && o.tax !== found.kind) {
+    const printedRate = b.taxable > 0 ? Math.round(((b.igst + b.cgst + b.sgst) / b.taxable) * 100) / 100 : 0;
+    const rate = o.tax === 'none' ? 0 : o.tax.startsWith('rcm') ? (found.rate || (head.rcm ? GTA_RCM_RATE : 0.18)) : printedRate || found.rate;
+    tax = { kind: o.tax, rate, why: `Set by hand. The suggestion was ${TAX_WORDS[found.kind]}.`, issues: found.issues.filter((i) => !/charges (IGST|CGST)/.test(i)) };
+  }
   const t = opts.ctx?.tax;
   const known = opts.ctx?.known && opts.ctx.known.size ? opts.ctx.known : null;
   const issues = [...tax.issues];
@@ -209,52 +267,62 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ctx?:
   if (!known && !head.confirmed) issues.push(`The ledger "${head.expenseLedger}" is not confirmed in Tally.`);
 
   const expense = b.pastLedger?.ledger ?? head.expenseLedger;
-  const lines: Line[] = [{ side: 'Dr', ledger: expense, amount: r2(b.taxable), kind: 'expense' }];
+  const lines: Line[] = [];
+  const add = (side: Line['side'], key: string, kind: Line['kind'], ledger: string, amount: number) => {
+    const name = o.ledgers?.[key]?.trim() || ledger;
+    lines.push({ side, key, kind, ledger: name, suggested: ledger, amount: r2(amount) });
+  };
+  add('Dr', 'expense', 'expense', expense, b.taxable);
   const printed = r2(b.igst + b.cgst + b.sgst);
-  if (tax.kind === 'igst') lines.push({ side: 'Dr', ledger: t?.igst ?? 'Input IGST', amount: r2(b.igst), kind: 'gst' });
+  if (tax.kind === 'igst') add('Dr', 'igst', 'gst', t?.igst ?? 'Input IGST', b.igst || printed);
   if (tax.kind === 'cgst-sgst') {
-    lines.push({ side: 'Dr', ledger: t?.cgst ?? 'Input CGST', amount: r2(b.cgst), kind: 'gst' });
-    lines.push({ side: 'Dr', ledger: t?.sgst ?? 'Input SGST', amount: r2(b.sgst), kind: 'gst' });
+    const c = b.cgst + b.sgst ? b.cgst : printed / 2;
+    const sg = b.cgst + b.sgst ? b.sgst : printed / 2;
+    add('Dr', 'cgst', 'gst', t?.cgst ?? 'Input CGST', c);
+    add('Dr', 'sgst', 'gst', t?.sgst ?? 'Input SGST', sg);
   }
   if (tax.kind === 'rcm-igst') {
     const x = r2(b.taxable * tax.rate);
-    lines.push({ side: 'Dr', ledger: t?.rcmIgst ?? 'Input IGST (RCM)', amount: x, kind: 'rcm' });
-    lines.push({ side: 'Cr', ledger: t?.rcmIgstPayable ?? 'RCM IGST Payable', amount: x, kind: 'rcm' });
+    add('Dr', 'rcm-igst', 'rcm', t?.rcmIgst ?? 'Input IGST (RCM)', x);
+    add('Cr', 'rcm-igst-pay', 'rcm', t?.rcmIgstPayable ?? 'RCM IGST Payable', x);
   }
   if (tax.kind === 'rcm-cgst-sgst') {
     const half = r2((b.taxable * tax.rate) / 2);
-    lines.push({ side: 'Dr', ledger: t?.rcmCgst ?? 'Input CGST (RCM)', amount: half, kind: 'rcm' });
-    lines.push({ side: 'Dr', ledger: t?.rcmSgst ?? 'Input SGST (RCM)', amount: half, kind: 'rcm' });
-    lines.push({ side: 'Cr', ledger: t?.rcmCgstPayable ?? 'RCM CGST Payable', amount: half, kind: 'rcm' });
-    lines.push({ side: 'Cr', ledger: t?.rcmSgstPayable ?? 'RCM SGST Payable', amount: half, kind: 'rcm' });
+    add('Dr', 'rcm-cgst', 'rcm', t?.rcmCgst ?? 'Input CGST (RCM)', half);
+    add('Dr', 'rcm-sgst', 'rcm', t?.rcmSgst ?? 'Input SGST (RCM)', half);
+    add('Cr', 'rcm-cgst-pay', 'rcm', t?.rcmCgstPayable ?? 'RCM CGST Payable', half);
+    add('Cr', 'rcm-sgst-pay', 'rcm', t?.rcmSgstPayable ?? 'RCM SGST Payable', half);
   }
-  const tds = head.tds ? { ...head.tds, amount: r2(b.taxable * head.tds.rate) } : null;
-  if (tds) lines.push({ side: 'Cr', ledger: b.learned?.tdsLedger ?? t?.tds[tds.section] ?? `TDS Payable ${tds.section}`, amount: tds.amount, kind: 'tds' });
+  const tdsRule = o.tds !== undefined ? o.tds : head.tds ?? null;
+  const tds = tdsRule ? { ...tdsRule, amount: r2(b.taxable * tdsRule.rate) } : null;
+  if (tds) add('Cr', 'tds', 'tds', (o.tds === undefined ? b.learned?.tdsLedger : undefined) ?? t?.tds[tds.section] ?? `TDS Payable ${tds.section}`, tds.amount);
   const forwardGst = tax.kind === 'igst' || tax.kind === 'cgst-sgst' ? printed : 0;
   const party = r2(b.taxable + forwardGst - (tds?.amount ?? 0));
+  if ((tax.kind === 'igst' || tax.kind === 'cgst-sgst') && printed === 0) issues.push('The bill shows no GST, but the voucher takes input GST. Check the tax type.');
   // Fees taken from a payout settle against the head's collection ledger. Other bills go to the supplier's own ledger.
   const partyLedger = head.settle === 'collection'
     ? head.partyLedger
     : b.learned?.partyLedger ?? (head.id === 'other' ? b.supplier : head.partyLedger);
-  lines.push({ side: 'Cr', ledger: partyLedger, amount: party, kind: 'party' });
+  add('Cr', 'party', 'party', partyLedger, party);
+  if (Object.keys(o).length) issues.push('Changed by hand. Check the voucher once more.');
 
   if (known) {
     const missing = [...new Set(lines.map((l) => l.ledger).filter((n) => !known.has(n)))];
     for (const n of missing) issues.push(`The ledger "${n}" is not in Tally. Create it in Tally first, or pick another ledger.`);
   }
 
-  const status: VoucherStatus = opts.duplicateOf ? 'skip' : issues.length ? 'check' : 'ready';
+  const status: VoucherStatus = b.exportedIn ? 'exported' : opts.duplicateOf ? 'skip' : issues.length ? 'check' : 'ready';
   return {
     id: b.id,
     bill: b,
     head,
-    voucherType: `Purchase-Services${branchSuffix(b.billedToGstin)}`,
+    voucherType: o.voucherType?.trim() || `Purchase-Services${branchSuffix(b.billedToGstin)}`,
     tax,
     tds,
     lines,
     status,
     issues,
-    narration: `${b.supplier} bill ${b.billNo} dated ${b.date}. ${SETTLE_WORDS[head.settle]}. Read from ${b.file}.`,
+    narration: o.narration?.trim() || `${b.supplier} bill ${b.billNo} dated ${b.date}. ${SETTLE_WORDS[head.settle]}. Read from ${b.file}.`,
   };
 }
 
@@ -294,7 +362,7 @@ export function ledgerMoves(vs: Voucher[]): LedgerMove[] {
 export interface HeadSum { head: Head; bills: number; taxable: number; gst: number; tds: number; total: number; check: number }
 export function headSums(vs: Voucher[]): HeadSum[] {
   return HEADS.map((head) => {
-    const mine = vs.filter((v) => v.head.id === head.id && v.status !== 'skip');
+    const mine = vs.filter((v) => v.head.id === head.id && v.status !== 'skip' && v.status !== 'exported');
     return {
       head,
       bills: mine.length,

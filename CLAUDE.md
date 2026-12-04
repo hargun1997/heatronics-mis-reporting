@@ -873,4 +873,13 @@ in REFERENCE + New Ref bill allocation; no voucher number). Server `routes/expen
 `learnForBill` on 12 months of STORED Day Books: party by GSTIN else name, most-used expense ledger, TDS ledger, bill no. already
 booked), `GET/PUT /month/:month` (store `expense-vouchers/<YYYY-MM>`; the page saves 1.5 s after a change). READ ONLY on Tally.
 "Try sample bills" = `sampleBills()` (synthetic, never saved). Tests `server/test/expenseVouchers.test.ts`, `expenseVouchersServer.test.ts`.
+**Edit + see every voucher (4 Dec 2026):** `pages/accounts/expenseVoucherParts.tsx TallyVoucher` = the voucher as Tally shows it (type, No. Auto,
+date, supplier invoice, party, Dr / Cr Particulars, total, narration); editable in the drawer, read-only cards in Check → "Show as vouchers".
+Hand changes = `Bill.override` (`voucherType`, `tax`, `tds` (null = none, `TDS_CHOICES`), `ledgers` by line `key`, `narration`; `mergeOverride`
+drops a ledger set back to its suggestion; each `Line` keeps `suggested`); a changed voucher goes to Check once more; "Undo my changes".
+Voucher types offered = defaults + the ones the stored books use (`voucherTypes`, `/context`).
+**Nothing is lost (4 Dec 2026):** every upload's original is kept (`expense-vouchers/files/<month>/<fileId>`, `GET /file/:month/:id`, "Original"
+in the head drawer); a file with a name already on the head is added as "name (2)", never replacing; every XML download is kept with its guide
+(`POST /export/:month` → `expense-vouchers/exports/<month>/<id>` + `exports[]` on the month doc, which the month PUT never drops; `GET /export/:month/:id`)
+and its bills get `exportedIn` = status "In XML": out of the next XML (no double import) until "Put back in the next XML" (confirm).
 UNVERIFIED: head ledgers marked `confirmed: false` and the TDS rate per head (194C 2 % ads / platforms, 194H Snapmint, 194J Shopflo).
