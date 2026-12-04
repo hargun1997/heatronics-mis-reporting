@@ -153,6 +153,14 @@ export const HTX_PAGES: HtxCatalog = {
       ]
     },
     {
+      "id": "bankvouchers",
+      "name": "Bank vouchers",
+      "group": "More",
+      "paths": [
+        "/accounts/bank-vouchers"
+      ]
+    },
+    {
       "id": "people",
       "name": "People and reminders",
       "group": "More",

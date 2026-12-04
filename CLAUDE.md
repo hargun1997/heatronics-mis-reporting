@@ -887,3 +887,22 @@ found) / `check` (problems) / `ready` (= approved; the page's `accepted` set, sa
 "Approve"; drawer = Approve and next (opens the next voucher to approve) · Do not book; an approved voucher shows Remove approval; ANY edit to a
 bill or its override drops its approval. Drawer order: problems → voucher as Tally shows it → read from the bill.
 UNVERIFIED: head ledgers marked `confirmed: false` and the TDS rate per head (194C 2 % ads / platforms, 194H Snapmint, 194J Shopflo).
+
+## Bank vouchers (`/accounts/bank-vouchers`, founder 4 Dec 2026; opens from Expense vouchers, palette-only)
+Bank statement → the Payment / Receipt / Contra vouchers Tally does not have → Tally XML + check guide. READ ONLY on Tally.
+Header tabs = 3 steps: Statement (upload Excel / CSV per bank ledger; month table statement vs Tally: lines, in / out, matched,
+reconciled, not in Tally, in Tally only, closing balance) · Approve (one voucher per unmatched line; drawer = Approve and next,
+Do not book, Book this line, Remove approval; any change drops the approval) · Download (XML + 5-sheet guide: Steps · By month ·
+Vouchers · Not in the file · In Tally not on statement; every XML kept, its lines stay out of the next XML until "Put back").
+Pure client: `client/src/data/bankVouchers/parse.ts` (header found by its words: Central Bank, HDFC, ICICI, Amount + Dr/Cr; day-first
+dates; line id = hash, a line read twice is kept once), `model.ts` (`matchLines`: same bank, amount ±₹0.5, Tally date 7 days before
+to 3 days after, UTR in the narration first, then the Tally bank date, then nearest; `monthRows`; `suggest`: plugin payouts
+(Easebuzz, Shiprocket, Snapmint, Amazon, Flipkart) = Not booked, own-bank transfers = Contra (money in from our own bank = Not
+booked: book it from the paying bank), ATM / cash = Contra to cash, an open party bill of the amount (or after TDS 1 / 2 / 10 %)
+= Payment / Receipt to the party Agst Ref, bank charges ≤ ₹25,000, learned payee words, and a party with booked bills wins over
+its expense ledger; `buildBankVoucher`), `exports.ts` (BANKALLOCATIONS with BANKERSDATE = statement date, UNVERIFIED until the first
+import). Server `routes/bankVouchers.ts` + pure `services/bankVouchers.ts` (`bankLedgers`, `bankLines` with bank date / UTR,
+`learnRules`, `openBills`): `GET /context`, `GET /lines?bank=`, `GET/PUT /work/:bank` (store `bank-vouchers/<slug>`), `POST/GET
+/file/:bank(/:id)` (originals kept), `POST/GET /export/:bank(/:id)`. Statement months whose Day Books are not stored go to Check.
+Test `server/test/bankVouchers.test.ts` (synthetic data).
+
