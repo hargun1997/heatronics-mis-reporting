@@ -228,7 +228,7 @@ export function BookingAssistantPage() {
         description="Ask for the ledger, the voucher and the GST of an invoice."
         status={notConfigured ? <StatusPill toneName="warning" size="sm" title="Set ANTHROPIC_API_KEY on the server. The ledger map works.">Claude not connected</StatusPill> : undefined}
         help={<><p>Each answer reads the ledger map, the Accounts Handbook, the live Tally ledgers and groups, and the party’s past vouchers in the stored Tally Day Books (12 months).</p><p>Invoice: select Photo on a phone, or Attach for a PDF. Take the whole page, flat, in good light. Add more pages to the same question.</p><p>A case with no invoice: write what happened. The answer gives each entry in order and any new ledger.</p></>}
-        actions={<Link to="/tools/expense-booking" className={BTN}>Tally XML tool</Link>}
+        actions={<><Link to="/accounts/expense-vouchers" className={BTN}>Month expense vouchers</Link><Link to="/tools/expense-booking" className={BTN}>Tally XML tool</Link></>}
       />
 
       {/* Phones: switch between the two panes */}

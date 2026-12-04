@@ -1,0 +1,99 @@
+// Expense vouchers, server half (server/src/services/expenseVouchers.ts): read normalising, learning from the stored books,
+// real tax ledger names. Synthetic data only (this repo is public).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { learnForBill, normaliseRead, taxLedgers } from '../src/services/expenseVouchers.ts';
+import { buildVouchers } from '../../client/src/data/expenseVouchers/model.ts';
+import { exportable } from '../../client/src/data/expenseVouchers/exports.ts';
+import type { TallyLedger, TallyVoucher } from '../src/connectors/tally/books.ts';
+
+const L = (name: string, x: Partial<TallyLedger> = {}): TallyLedger => ({
+  name, group: '', primary: '', gstin: '', registration: '', state: '', pan: '', opening: 0, billWise: false, tds: '', gstApplicable: '', taxType: '', dutyHead: '', ...x,
+});
+const masters = {
+  ledgers: [
+    L('Facebook India Online Services Pvt Ltd', { group: 'Service Creditors', primary: 'Sundry Creditors', gstin: '27AACCF3970N1ZY' }),
+    L('Facebook Ads Expense', { group: 'Advertisement', primary: 'Indirect Expenses' }),
+    L('Input IGST @18%', { group: 'GST Input', primary: 'Duties & Taxes', taxType: 'GST', dutyHead: 'IGST' }),
+    L('Input IGST @5%', { group: 'GST Input', primary: 'Duties & Taxes', taxType: 'GST', dutyHead: 'IGST' }),
+    L('Output IGST', { group: 'GST Output', primary: 'Duties & Taxes', taxType: 'GST', dutyHead: 'IGST' }),
+    L('Input CGST', { group: 'GST Input', primary: 'Duties & Taxes', taxType: 'GST', dutyHead: 'CGST' }),
+    L('Input SGST', { group: 'GST Input', primary: 'Duties & Taxes', taxType: 'GST', dutyHead: 'SGST' }),
+    L('RCM IGST Payable', { group: 'GST Output', primary: 'Duties & Taxes', taxType: 'GST', dutyHead: 'IGST' }),
+    L('TDS Payable 194C', { group: 'TDS', primary: 'Duties & Taxes', taxType: 'TDS' }),
+    L('ICICI Bank', { group: 'Bank Accounts', primary: 'Bank Accounts' }),
+  ],
+};
+const V = (x: Partial<TallyVoucher>): TallyVoucher => ({
+  guid: Math.random().toString(36), date: '2026-10-31', type: 'Purchase-Services', number: '1', party: '', reference: '', referenceDate: '', narration: '',
+  partyGstin: '', cancelled: false, optional: false, lines: [], inventory: [], ...x,
+});
+const fb = (ref: string, n: string) => V({
+  number: n, party: 'Facebook India Online Services Pvt Ltd', reference: ref, partyGstin: '27AACCF3970N1ZY',
+  lines: [
+    { ledger: 'Facebook Ads Expense', amount: 1000 }, { ledger: 'Input IGST @18%', amount: 180 },
+    { ledger: 'TDS Payable 194C', amount: -20 }, { ledger: 'Facebook India Online Services Pvt Ltd', amount: -1160 },
+  ],
+});
+const vouchers = [fb('FB-1', '10'), fb('FB-2', '11'), V({ type: 'Payment', party: 'Facebook India Online Services Pvt Ltd', lines: [{ ledger: 'ICICI Bank', amount: -1160 }] })];
+
+test('a file with 2 bills gives 2 bills; missing fields lower confidence', () => {
+  const bills = normaliseRead({ bills: [
+    { page: 1, vendor: 'Facebook India', vendorGstin: '27AACCF3970N1ZY', buyerGstin: '09AAGCH6109J1ZE', invoiceNo: 'FB-3', invoiceDate: '2026-11-30', taxable: 1000, igst: 180, total: 1180, confidence: 0.95 },
+    { page: 2, vendor: 'Facebook India', taxable: 500 },
+  ] }, { headId: 'meta', file: 'meta.pdf', idPrefix: 'x' });
+  assert.equal(bills.length, 2);
+  assert.equal(bills[0].billNo, 'FB-3');
+  assert.equal(bills[0].page, 1);
+  assert.equal(bills[0].confidence, 0.95);
+  assert.ok(bills[1].confidence <= 0.5);
+  assert.match(bills[1].notes ?? '', /bill number/);
+});
+
+test('foreign currency = foreign bill; a bad GSTIN is dropped', () => {
+  const [b] = normaliseRead({ vendor: 'Anthropic', currency: 'USD', invoiceNo: 'A1', invoiceDate: '2026-11-01', total: 200, vendorGstin: 'XX123' }, { headId: 'other', file: 'a.pdf', idPrefix: 'y' });
+  assert.equal(b.foreign, true);
+  assert.equal(b.supplierGstin, null);
+});
+
+test('learn: party by GSTIN, expense ledger from past bills, TDS ledger, bill already booked', () => {
+  const l = learnForBill({ supplier: 'FB India', supplierGstin: '27AACCF3970N1ZY', billNo: 'fb-2' }, vouchers, masters);
+  assert.equal(l.partyLedger, 'Facebook India Online Services Pvt Ltd');
+  assert.equal(l.partyHow, 'gstin');
+  assert.deepEqual(l.pastLedger, { ledger: 'Facebook Ads Expense', count: 2 });
+  assert.equal(l.tdsLedger, 'TDS Payable 194C');
+  assert.match(l.booked ?? '', /11 on 2026-10-31/);
+  assert.equal(l.pastVouchers, 2, 'payments are not bills');
+  assert.equal(learnForBill({ supplier: 'FB India', supplierGstin: '27AACCF3970N1ZY', billNo: 'FB-9' }, vouchers, masters).booked, undefined);
+});
+
+test('tax ledgers: the most used input ledger, never output; TDS by section', () => {
+  const t = taxLedgers(masters, vouchers);
+  assert.equal(t.igst, 'Input IGST @18%');
+  assert.equal(t.cgst, 'Input CGST');
+  assert.equal(t.rcmIgstPayable, 'RCM IGST Payable');
+  assert.equal(t.tds['194C'], 'TDS Payable 194C');
+});
+
+test('end to end: read + learned + Tally names = a ready voucher; booked bill = not booked', () => {
+  const read = normaliseRead({ bills: [
+    { vendor: 'Facebook India', vendorGstin: '27AACCF3970N1ZY', buyerGstin: '09AAGCH6109J1ZE', invoiceNo: 'FB-3', invoiceDate: '2026-11-30', taxable: 1000, igst: 180, total: 1180, confidence: 0.95 },
+    { vendor: 'Facebook India', vendorGstin: '27AACCF3970N1ZY', buyerGstin: '09AAGCH6109J1ZE', invoiceNo: 'FB-2', invoiceDate: '2026-10-31', taxable: 1000, igst: 180, total: 1180, confidence: 0.95 },
+  ] }, { headId: 'meta', file: 'meta.pdf', idPrefix: 'z' });
+  for (const b of read) { b.learned = learnForBill(b, vouchers, masters); if (b.learned.pastLedger) b.pastLedger = b.learned.pastLedger; }
+  const ctx = { tax: taxLedgers(masters, vouchers), known: new Set(masters.ledgers.map((l) => l.name)) };
+  const vs = buildVouchers(read, new Set(), ctx);
+  assert.equal(vs[0].status, 'review', vs[0].issues.join(' | '));
+  assert.equal(exportable(vs).length, 0, 'nothing goes in the XML before a person approves it');
+  vs[0] = { ...vs[0], status: 'ready' };
+  assert.deepEqual(vs[0].lines.map((l) => l.ledger), ['Facebook Ads Expense', 'Input IGST @18%', 'TDS Payable 194C', 'Facebook India Online Services Pvt Ltd']);
+  assert.equal(vs[1].status, 'skip');
+  assert.equal(exportable(vs).length, 1);
+});
+
+test('a ledger not in Tally sends the voucher to Check', () => {
+  const [b] = normaliseRead({ vendor: 'New Vendor', vendorGstin: '07AAAAA0000A1Z5', buyerGstin: '09AAGCH6109J1ZE', invoiceNo: 'N1', invoiceDate: '2026-11-30', taxable: 100, igst: 18, total: 118, confidence: 0.99 }, { headId: 'shopflo', file: 'n.pdf', idPrefix: 'n' });
+  const [v] = buildVouchers([b], new Set(), { tax: taxLedgers(masters, vouchers), known: new Set(masters.ledgers.map((l) => l.name)) });
+  assert.equal(v.status, 'check');
+  assert.ok(v.issues.some((i) => i.includes('not in Tally')));
+});

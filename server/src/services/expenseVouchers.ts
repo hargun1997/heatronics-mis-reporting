@@ -1,0 +1,195 @@
+// Expense vouchers (/accounts/expense-vouchers, founder 4 Dec 2026): the server half. Pure (no I/O): tested in
+// server/test/expenseVouchersServer.test.ts. Route: routes/expenseVouchers.ts.
+//   1. `normaliseRead` keeps the typed fields of Claude's read of ONE file (a PDF may hold many bills) and makes bills.
+//   2. `learnForBill` looks at the STORED Tally Day Books: the party ledger (GSTIN first, then name), the expense ledger this
+//      party was booked to most often, the TDS ledger used, and whether this bill number is already booked.
+//   3. `taxLedgers` finds the real Input IGST / CGST / SGST, RCM and TDS ledger names from the masters and past purchases,
+//      so the XML uses names Tally knows.
+// The bill shape here mirrors client/src/data/expenseVouchers/model.ts `Bill` (the server does not import client code).
+import type { TallyLedger, TallyMasters, TallyVoucher } from '../connectors/tally/books.js';
+import { findParty, type InvoiceFacts } from './bookingEvidence.js';
+import { normaliseInvoice } from './bookingInvoice.js';
+
+export interface Learned {
+  partyLedger?: string;
+  partyHow?: 'gstin' | 'name';
+  pastLedger?: { ledger: string; count: number };
+  tdsLedger?: string;
+  /** Tally voucher that already holds this bill number (date + voucher no.). */
+  booked?: string;
+  pastVouchers: number;
+}
+
+export interface ReadBill {
+  id: string;
+  headId: string;
+  file: string;
+  page?: number;
+  supplier: string;
+  supplierGstin: string | null;
+  billedToGstin: string | null;
+  billNo: string;
+  date: string;
+  taxable: number;
+  igst: number;
+  cgst: number;
+  sgst: number;
+  total: number;
+  foreign?: boolean;
+  confidence: number;
+  nature?: string;
+  notes?: string;
+  pastLedger?: { ledger: string; count: number };
+  learned?: Learned;
+}
+
+const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+export const READ_SYSTEM = `You read Indian expense bills for the accountant of Heatronics Medical Devices Pvt Ltd (factory GSTIN 09AAGCH6109J1ZE, Uttar Pradesh; branch GSTINs share the PAN AAGCH6109J).
+One file may hold ONE bill or MANY bills (one per page, or a statement listing several tax invoices). Return every separate tax invoice / bill / credit note as its own item.
+Return ONLY one JSON object, no prose: {"bills":[ ... ]}. Each item has these keys (leave a key out when the bill does not show it; never guess a number):
+page (1-based page where the bill starts), docType, vendor, vendorGstin, buyerGstin (the Heatronics GSTIN printed on the bill), invoiceNo, invoiceDate (YYYY-MM-DD), period, placeOfSupply, currency (INR unless shown),
+nature (one line: what was bought), taxable, cgst, sgst, igst, cess, tcs, roundOff, total, reverseCharge (true/false if stated), foreign (true when the supplier is outside India),
+confidence (0 to 1: how sure you are of the amounts and the invoice number), notes (anything unclear: blurred digits, cut-off totals, totals that do not add up).
+Numbers as plain numbers (no ₹, no commas). Check taxable + taxes (+ round off) = total for each bill; if not, say so in notes and lower confidence.`;
+
+const num0 = (n: number | null | undefined) => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
+
+/** Claude's answer for one file → bills. Untrusted: only typed fields are kept. */
+export function normaliseRead(raw: unknown, input: { headId: string; file: string; idPrefix: string }): ReadBill[] {
+  const list = Array.isArray(raw) ? raw : Array.isArray((raw as { bills?: unknown })?.bills) ? (raw as { bills: unknown[] }).bills : [raw];
+  const out: ReadBill[] = [];
+  list.slice(0, 200).forEach((item, i) => {
+    const f = normaliseInvoice(item);
+    if (!f) return;
+    const r = (item ?? {}) as Record<string, unknown>;
+    const page = typeof r.page === 'number' && r.page >= 1 ? Math.floor(r.page) : undefined;
+    const conf = typeof r.confidence === 'number' && r.confidence >= 0 && r.confidence <= 1 ? r.confidence : 0.7;
+    const foreign = r.foreign === true || (!!f.currency && f.currency.toUpperCase() !== 'INR');
+    out.push(toBill(f, { ...input, id: `${input.idPrefix}-${i + 1}`, page, confidence: conf, foreign }));
+  });
+  return out;
+}
+
+export function toBill(f: InvoiceFacts, x: { headId: string; file: string; id: string; page?: number; confidence: number; foreign?: boolean }): ReadBill {
+  const igst = num0(f.igst), cgst = num0(f.cgst), sgst = num0(f.sgst);
+  const taxable = num0(f.taxable) || (f.total != null ? r2(num0(f.total) - igst - cgst - sgst) : 0);
+  const gstin = f.vendorGstin && GSTIN_RE.test(f.vendorGstin) ? f.vendorGstin : null;
+  const buyer = f.buyerGstin?.replace(/\s/g, '').toUpperCase();
+  const missing: string[] = [];
+  if (!f.invoiceNo) missing.push('bill number');
+  if (!f.invoiceDate) missing.push('date');
+  if (!f.taxable && !f.total) missing.push('amount');
+  let confidence = x.confidence;
+  if (missing.length) confidence = Math.min(confidence, 0.5);
+  return {
+    id: x.id,
+    headId: x.headId,
+    file: x.file,
+    ...(x.page ? { page: x.page } : {}),
+    supplier: f.vendor ?? 'Not read',
+    supplierGstin: gstin,
+    billedToGstin: buyer && buyer.length === 15 ? buyer : null,
+    billNo: f.invoiceNo ?? '',
+    date: f.invoiceDate ?? '',
+    taxable: r2(taxable),
+    igst: r2(igst),
+    cgst: r2(cgst),
+    sgst: r2(sgst),
+    total: r2(num0(f.total) || taxable + igst + cgst + sgst),
+    ...(x.foreign ? { foreign: true } : {}),
+    confidence,
+    ...(f.nature ? { nature: f.nature } : {}),
+    ...(f.notes || missing.length ? { notes: [missing.length ? `Not read: ${missing.join(', ')}.` : '', f.notes ?? ''].filter(Boolean).join(' ') } : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+
+const isTaxLedger = (name: string, m?: TallyLedger) => /\b(i|c|s|u)?gst\b|igst|cgst|sgst|utgst|cess|\btds\b|\btcs\b|rcm/i.test(name) || m?.taxType === 'GST' || m?.taxType === 'TDS';
+const isMoneyLedger = (m?: TallyLedger) => !!m && /bank|cash/i.test(m.primary);
+const notBillType = (t: string) => /payment|receipt|contra/i.test(t);
+
+/** What the stored books say about this bill's party. */
+export function learnForBill(b: Pick<ReadBill, 'supplier' | 'supplierGstin' | 'billNo'>, vouchers: TallyVoucher[], masters: Pick<TallyMasters, 'ledgers'> | null): Learned {
+  const party = findParty(masters, b.supplier, b.supplierGstin ?? undefined);
+  const byName = new Map((masters?.ledgers ?? []).map((l) => [l.name, l]));
+  const g = (b.supplierGstin ?? '').toUpperCase();
+  const mine = vouchers.filter((v) => !v.cancelled && !v.optional && !notBillType(v.type)
+    && ((party && (v.party === party.name || v.lines.some((l) => l.ledger === party.name))) || (g.length === 15 && v.partyGstin?.toUpperCase() === g)));
+  const exp = new Map<string, number>();
+  const tds = new Map<string, number>();
+  for (const v of mine) {
+    for (const l of v.lines) {
+      const m = byName.get(l.ledger);
+      if (l.ledger === party?.name || l.ledger === v.party) continue;
+      if (/\btds\b/i.test(l.ledger) && l.amount < 0) { tds.set(l.ledger, (tds.get(l.ledger) ?? 0) + 1); continue; }
+      if (l.amount > 0 && !isTaxLedger(l.ledger, m) && !isMoneyLedger(m)) exp.set(l.ledger, (exp.get(l.ledger) ?? 0) + 1);
+    }
+  }
+  const top = (m: Map<string, number>) => [...m.entries()].sort((a, c) => c[1] - a[1])[0];
+  const e = top(exp), t = top(tds);
+  const no = b.billNo.trim().toUpperCase();
+  const hit = no ? mine.find((v) => v.reference?.trim().toUpperCase() === no) : undefined;
+  return {
+    ...(party ? { partyLedger: party.name, partyHow: party.how } : {}),
+    ...(e ? { pastLedger: { ledger: e[0], count: e[1] } } : {}),
+    ...(t ? { tdsLedger: t[0] } : {}),
+    ...(hit ? { booked: `${hit.type} ${hit.number || ''} on ${hit.date}`.replace(/\s+/g, ' ').trim() } : {}),
+    pastVouchers: mine.length,
+  };
+}
+
+export interface TaxLedgers {
+  igst?: string; cgst?: string; sgst?: string;
+  rcmIgst?: string; rcmCgst?: string; rcmSgst?: string;
+  rcmIgstPayable?: string; rcmCgstPayable?: string; rcmSgstPayable?: string;
+  /** TDS payable ledger by section ("194C" → name). */
+  tds: Record<string, string>;
+}
+
+/** Real GST / RCM / TDS ledger names: the one used most on past purchase-type vouchers, else the first master that fits. */
+export function taxLedgers(masters: Pick<TallyMasters, 'ledgers'> | null, vouchers: TallyVoucher[]): TaxLedgers {
+  const ledgers = masters?.ledgers ?? [];
+  const used = new Map<string, number>();
+  for (const v of vouchers) {
+    if (v.cancelled || v.optional || !/purchase|journal/i.test(v.type)) continue;
+    for (const l of v.lines) used.set(l.ledger, (used.get(l.ledger) ?? 0) + 1);
+  }
+  const pick = (test: (l: TallyLedger) => boolean) => {
+    const c = ledgers.filter(test).sort((a, b) => (used.get(b.name) ?? 0) - (used.get(a.name) ?? 0));
+    return c[0]?.name;
+  };
+  const rcm = (n: string) => /rcm|reverse/i.test(n);
+  const head = (l: TallyLedger, h: string) => (l.dutyHead ? l.dutyHead.toUpperCase().includes(h) : new RegExp(h, 'i').test(l.name));
+  const input = (l: TallyLedger) => /input|itc/i.test(l.name) || (/duties|tax|current asset/i.test(`${l.group} ${l.primary}`) && !/output|payable/i.test(l.name));
+  const t: TaxLedgers = {
+    igst: pick((l) => head(l, 'IGST') && input(l) && !rcm(l.name)),
+    cgst: pick((l) => head(l, 'CGST') && input(l) && !rcm(l.name)),
+    sgst: pick((l) => (head(l, 'SGST') || head(l, 'UTGST')) && input(l) && !rcm(l.name)),
+    rcmIgst: pick((l) => head(l, 'IGST') && rcm(l.name) && !/payable/i.test(l.name)),
+    rcmCgst: pick((l) => head(l, 'CGST') && rcm(l.name) && !/payable/i.test(l.name)),
+    rcmSgst: pick((l) => head(l, 'SGST') && rcm(l.name) && !/payable/i.test(l.name)),
+    rcmIgstPayable: pick((l) => head(l, 'IGST') && rcm(l.name) && /payable/i.test(l.name)),
+    rcmCgstPayable: pick((l) => head(l, 'CGST') && rcm(l.name) && /payable/i.test(l.name)),
+    rcmSgstPayable: pick((l) => head(l, 'SGST') && rcm(l.name) && /payable/i.test(l.name)),
+    tds: {},
+  };
+  for (const sec of ['194C', '194H', '194J', '194I', '194Q', '194A']) {
+    const n = pick((l) => /\btds\b/i.test(l.name) && new RegExp(sec.replace('194', '194\\s*'), 'i').test(l.name) && !/receivable|amazon|tcs/i.test(l.name));
+    if (n) t.tds[sec] = n;
+  }
+  for (const k of Object.keys(t) as (keyof TaxLedgers)[]) if (t[k] === undefined) delete t[k];
+  return t;
+}
+
+/** Ledger names for the page's check (every master ledger). */
+export const ledgerNames = (masters: Pick<TallyMasters, 'ledgers'> | null) => (masters?.ledgers ?? []).map((l) => l.name);
+
+/** Voucher types for expense bills that the books already use (purchase / journal / debit note), most used first. */
+export function voucherTypes(vouchers: TallyVoucher[]): string[] {
+  const n = new Map<string, number>();
+  for (const v of vouchers) if (!v.cancelled && /purchase|journal|debit note|expense/i.test(v.type)) n.set(v.type, (n.get(v.type) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t).slice(0, 40);
+}
