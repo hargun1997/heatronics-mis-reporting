@@ -280,3 +280,12 @@ test('Nov run: a scrambled text layer (Porter) is not sent as text; a real one i
   assert.equal(readableText('Tax inv oc einv oc INumcb r 2077f0S2 TvDad luvNiD A₹21,60466 --­7-­‐CUTO HlTERIeOC'), false);
   assert.equal(readableText('Tax Invoice\nInvoice Number: HR-2627-95883\nTotal Invoice amount INR 27885.87'), true);
 });
+
+test('XML sets our GST registration from the billed-to GSTIN', async () => {
+  const { tallyXml } = await import('../../client/src/data/expenseVouchers/exports.ts');
+  const hr = tallyXml([{ ...buildVoucher(bill({ billedToGstin: '06AAGCH6109J1ZK' })), status: 'ready' }]);
+  assert.match(hr, /<GSTREGISTRATION TAXTYPE="GST" TAXREGISTRATION="06AAGCH6109J1ZK">Haryana Registration<\/GSTREGISTRATION>/);
+  assert.match(hr, /<CMPGSTIN>06AAGCH6109J1ZK<\/CMPGSTIN>/);
+  const home = tallyXml([{ ...buildVoucher(bill({ billedToGstin: null, foreign: true })), status: 'ready' }]);
+  assert.match(home, />Uttar Pradesh Registration</);
+});

@@ -6,7 +6,8 @@
 // 2. Check guide (sheets as rows): what the books must show after the import.
 // Pure. Tested in server/test/expenseVouchers.test.ts.
 import {
-  balanced, checkSteps, crTotal, drTotal, gstOf, headSums, isCredit, ledgerMoves, rightFamily, TAX_WORDS, type Voucher,
+  balanced, checkSteps, crTotal, drTotal, gstOf, headSums, HOME_GSTIN, isCredit, isOwnGstin, ledgerMoves, rightFamily, STATE_BY_CODE,
+  TAX_WORDS, type Voucher,
 } from './model';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
@@ -25,6 +26,18 @@ export function exportable(vs: Voucher[]): Voucher[] {
     .sort((a, b) => Number(isCredit(a.bill)) - Number(isCredit(b.bill)));
 }
 
+/** Our GST registration for the voucher = the Heatronics GSTIN the bill is billed to (home GSTIN when the bill shows none).
+ *  TallyPrime 3+ voucher fields GSTREGISTRATION / CMPGSTIN / CMPGSTSTATE (Tally's XML schema list); the registration name is
+ *  Tally's default "<State> Registration" (seen on the books: "Haryana Registration"). Without it Tally uses the voucher type's
+ *  default registration, so a Haryana-billed bill can land on the UP registration. */
+export function registrationXml(billedTo: string | null | undefined): string {
+  const gstin = billedTo && isOwnGstin(billedTo) ? billedTo : HOME_GSTIN;
+  const state = STATE_BY_CODE[gstin.slice(0, 2)];
+  if (!state) return '';
+  return `<GSTREGISTRATION TAXTYPE="GST" TAXREGISTRATION="${gstin}">${esc(state)} Registration</GSTREGISTRATION>`
+    + `<CMPGSTIN>${gstin}</CMPGSTIN><CMPGSTREGISTRATIONTYPE>Regular</CMPGSTREGISTRATIONTYPE><CMPGSTSTATE>${esc(state)}</CMPGSTSTATE>`;
+}
+
 export function voucherXml(v: Voucher): string {
   const party = v.lines.find((l) => l.kind === 'party');
   const rows = v.lines.map((l) => {
@@ -41,6 +54,7 @@ export function voucherXml(v: Voucher): string {
     + `<DATE>${ymd(v.bill.date)}</DATE><EFFECTIVEDATE>${ymd(v.bill.date)}</EFFECTIVEDATE><VOUCHERTYPENAME>${esc(v.voucherType)}</VOUCHERTYPENAME>`
     + `<REFERENCE>${esc(v.bill.billNo)}</REFERENCE><REFERENCEDATE>${ymd(v.bill.date)}</REFERENCEDATE>`
     + `<PARTYLEDGERNAME>${esc(party?.ledger ?? '')}</PARTYLEDGERNAME>`
+    + registrationXml(v.bill.billedToGstin)
     + (v.bill.supplierGstin ? `<PARTYGSTIN>${esc(v.bill.supplierGstin)}</PARTYGSTIN>` : '')
     + `<NARRATION>${esc(v.narration)}</NARRATION><PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>${rows}</VOUCHER></TALLYMESSAGE>`;
 }
