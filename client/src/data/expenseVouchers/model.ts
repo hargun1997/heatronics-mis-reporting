@@ -243,7 +243,8 @@ export interface Line {
   suggested: string;
 }
 /** review = no problem found, waiting for approval · check = has problems · ready = approved by a person (only these go in the XML). */
-export type VoucherStatus = 'review' | 'check' | 'ready' | 'skip' | 'exported';
+/** ambiguous = the reader was not sure, or the same bill number came twice with other amounts: a person decides. */
+export type VoucherStatus = 'review' | 'check' | 'ambiguous' | 'ready' | 'skip' | 'exported';
 export interface Voucher {
   id: string;
   bill: Bill;
@@ -263,7 +264,7 @@ const branchSuffix = (gstin: string | null) => {
   return st ? `-${st.toUpperCase()}` : '';
 };
 
-export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ctx?: Ctx } = {}): Voucher {
+export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambiguous?: string | null; ctx?: Ctx } = {}): Voucher {
   // Old reads of a credit note may carry minus amounts: the voucher works on positive amounts and flips the sides.
   if (b.total < 0 || b.taxable < 0) {
     const a = Math.abs;
@@ -286,6 +287,7 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ctx?:
   if (b.confidence < 0.8) issues.push('The reader is not sure of some values. Compare them with the bill.');
   if (b.notes && b.confidence < 0.9) issues.push(`Reader note: ${b.notes}`);
   if (opts.duplicateOf) issues.push(`This bill number is already booked (${opts.duplicateOf}). Do not book it again.`);
+  if (opts.ambiguous) issues.push(opts.ambiguous);
   if (!known && !head.confirmed) issues.push(`The ledger "${head.expenseLedger}" is not confirmed in Tally.`);
 
   // A bill billed to a branch GSTIN takes that branch's input GST ledgers (names ending "-<STATE>" in Tally).
@@ -342,7 +344,8 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ctx?:
     for (const n of missing) issues.push(`The ledger "${n}" is not in Tally. Create it in Tally first, or pick another ledger.`);
   }
 
-  const status: VoucherStatus = b.exportedIn ? 'exported' : opts.duplicateOf ? 'skip' : issues.length ? 'check' : 'review';
+  const status: VoucherStatus = b.exportedIn ? 'exported' : opts.duplicateOf ? 'skip'
+    : opts.ambiguous || b.confidence < 0.9 ? 'ambiguous' : issues.length ? 'check' : 'review';
   return {
     id: b.id,
     bill: b,
@@ -366,13 +369,19 @@ export const gstOf = (b: Bill) => r2(b.igst + b.cgst + b.sgst);
 
 /** Build every voucher; a bill number seen twice for one supplier (or already in Tally) is a duplicate. */
 export function buildVouchers(bills: Bill[], booked: Set<string> = new Set(), ctx?: Ctx): Voucher[] {
-  const seen = new Map<string, string>();
+  const seen = new Map<string, { file: string; total: number }>();
   return bills.map((b) => {
-    const key = `${(b.supplierGstin ?? b.supplier).toUpperCase()}|${b.billNo.toUpperCase()}`;
-    const inTally = b.learned?.booked ? `in Tally: ${b.learned.booked}` : booked.has(key) ? 'in Tally' : null;
-    const dup = inTally ?? (b.billNo ? seen.get(key) ?? null : null);
-    if (b.billNo && !seen.has(key)) seen.set(key, b.file);
-    return buildVoucher(b, { duplicateOf: dup, ctx });
+    const base = `${(b.supplierGstin ?? b.supplier).toUpperCase()}|${b.billNo.toUpperCase()}`;
+    const key = `${base}|${isCredit(b) ? 'C' : 'B'}`;
+    const inTally = b.learned?.booked ? `in Tally: ${b.learned.booked}` : booked.has(base) ? 'in Tally' : null;
+    const first = b.billNo ? seen.get(key) : undefined;
+    if (b.billNo && !first) seen.set(key, { file: b.file, total: b.total });
+    // Same number, same amount = the same bill twice: not booked. Same number, other amount = a person decides.
+    const sameAmount = first && Math.abs(first.total - b.total) <= 1;
+    const dup = inTally ?? (first && sameAmount ? first.file : null);
+    const ambiguous = !inTally && first && !sameAmount
+      ? `The same bill number is in ${first.file} with ${Math.abs(first.total).toFixed(2)} as the total. Check which one is right.` : null;
+    return buildVoucher(b, { duplicateOf: dup, ambiguous, ctx });
   });
 }
 

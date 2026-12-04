@@ -922,3 +922,8 @@ reuses the stored answer for the same file (`expense-vouchers/read-cache/<sha256
 not a problem (branch voucher type + branch input GST ledgers `TaxLedgers.byState`, names ending "-<STATE>"; none found = Check); a
 reader note sends a voucher to Check only below confidence 0.9; GST % check skipped under ₹10 taxable; Delhivery head added; Blinkit
 payout Excel files are not bills (PDF tax invoices only). Read cache version 2 (old answers are read again once).
+**Pick, ambiguous, paise (4 Dec 2026):** Download step = `PickList` (tick all, a whole head, or single approved vouchers; `unpicked`
+set); the XML, the guide and "In XML" marks cover only the ticked ones. Status `ambiguous` (reader confidence < 0.9, or the same
+bill number again with another amount; same amount = Not booked) has its own filter; a person decides. Voucher amounts show paise
+(`utils/money.ts inrExact`), never ₹0 for 5 paise. Heads with no file show "Pending" + one line naming them. Book an invoice opens
+on "Ask how to book" (`?view=xml` = upload).

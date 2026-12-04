@@ -3,7 +3,7 @@
 import { RotateCcw } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { StatusPill, type PillTone } from '../../components/ui/StatusPill';
-import { dayLabel, inrFull } from '../../utils/money';
+import { dayLabel, inrExact } from '../../utils/money';
 import {
   balanced, crTotal, DEFAULT_VOUCHER_TYPES, drTotal, TAX_WORDS, TDS_CHOICES, tdsChoiceId,
   type OverrideChange, type TaxKind, type Voucher, type VoucherStatus,
@@ -12,6 +12,7 @@ import {
 const STATUS: Record<VoucherStatus, { word: string; tone: PillTone }> = {
   review: { word: 'To approve', tone: 'info' },
   check: { word: 'Check', tone: 'warning' },
+  ambiguous: { word: 'Ambiguous', tone: 'brand' },
   ready: { word: 'Approved', tone: 'positive' },
   skip: { word: 'Not booked', tone: 'neutral' },
   exported: { word: 'In XML', tone: 'neutral' },
@@ -67,14 +68,14 @@ export function TallyVoucher({ v, edit, voucherTypes = [], onChange, onReset }: 
                   {changed && <span className="block truncate text-xs text-slate-600">Suggested: {l.suggested}</span>}
                 </span>
               ) : <span className="truncate text-slate-900">{l.ledger}</span>}
-              <span className="text-right tabular-nums">{l.side === 'Dr' ? inrFull(l.amount) : ''}</span>
-              <span className="text-right tabular-nums">{l.side === 'Cr' ? inrFull(l.amount) : ''}</span>
+              <span className="text-right tabular-nums">{l.side === 'Dr' ? inrExact(l.amount) : ''}</span>
+              <span className="text-right tabular-nums">{l.side === 'Cr' ? inrExact(l.amount) : ''}</span>
             </div>
           );
         })}
         <div className="grid grid-cols-[2.5rem_1fr_7rem_7rem] gap-2 border-t border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold">
           <span /><span className="flex items-center gap-2">Total {ok ? <StatusPill size="sm" toneName="positive" dot>Debit = Credit</StatusPill> : <StatusPill size="sm" toneName="critical" dot>Not balanced</StatusPill>}</span>
-          <span className="text-right tabular-nums">{inrFull(drTotal(v))}</span><span className="text-right tabular-nums">{inrFull(crTotal(v))}</span>
+          <span className="text-right tabular-nums">{inrExact(drTotal(v))}</span><span className="text-right tabular-nums">{inrExact(crTotal(v))}</span>
         </div>
       </div>
       {edit ? (

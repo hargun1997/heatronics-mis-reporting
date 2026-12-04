@@ -139,3 +139,17 @@ test('a reader note sends a voucher to Check only when the reader is unsure', ()
   assert.equal(buildVoucher(bill({ notes: 'Clear bill.', confidence: 0.95 })).issues.some((i) => /Reader note/.test(i)), false);
   assert.equal(buildVoucher(bill({ notes: 'Blurred total.', confidence: 0.7 })).issues.some((i) => /Reader note/.test(i)), true);
 });
+
+test('ambiguous: the reader is unsure, or the same number comes with another amount; small amounts keep their paise', async () => {
+  assert.equal(buildVoucher(bill({ confidence: 0.6 })).status, 'ambiguous');
+  const [a, b2, c] = buildVouchers([bill({ id: 'a' }), bill({ id: 'b', file: 'g.pdf' }), bill({ id: 'c', file: 'h.pdf', taxable: 2000, igst: 360, total: 2360 })]);
+  assert.equal(a.status, 'review');
+  assert.equal(b2.status, 'skip');
+  assert.equal(c.status, 'ambiguous');
+  const tiny = buildVoucher(bill({ taxable: 0.04, igst: 0.01, total: 0.05, credit: true, confidence: 0.95 }));
+  assert.ok(balanced(tiny));
+  assert.equal(tiny.lines.find((l) => l.kind === 'party')?.amount, 0.05);
+  const { inrExact } = await import('../../client/src/utils/money.ts');
+  assert.equal(inrExact(0.05), '₹0.05');
+  assert.equal(inrExact(1234), '₹1,234');
+});

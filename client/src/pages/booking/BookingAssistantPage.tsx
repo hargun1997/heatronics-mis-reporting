@@ -92,7 +92,7 @@ const iconSend = (
 export function BookingAssistantPage() {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
-  const view: 'xml' | 'ask' = params.get('view') === 'ask' ? 'ask' : 'xml';
+  const view: 'xml' | 'ask' = params.get('view') === 'xml' ? 'xml' : 'ask';
   const setView = (v: 'xml' | 'ask') => setParams((p) => { p.set('view', v); return p; }, { replace: true });
   const tally = useTallyMaster();
   const [status, setStatus] = useState<AssistantStatus | null>(null);
@@ -232,7 +232,7 @@ export function BookingAssistantPage() {
     <div className="tasks-ui min-h-full">
       <PageHeader
         title="Book an invoice"
-        description="Upload an invoice and download the Tally XML, or ask how to book it."
+        description="Ask how to book an invoice, or upload it and download the Tally XML."
         status={notConfigured ? <StatusPill toneName="warning" size="sm" title="Set ANTHROPIC_API_KEY on the server. The ledger map works.">Claude not connected</StatusPill> : undefined}
         help={<><p>Each answer reads the ledger map, the Accounts Handbook, the live Tally ledgers and groups, and the party’s past vouchers in the stored Tally Day Books (12 months).</p><p>Invoice: select Photo on a phone, or Attach for a PDF. Take the whole page, flat, in good light. Add more pages to the same question.</p><p>A case with no invoice: write what happened. The answer gives each entry in order and any new ledger.</p></>}
         actions={<Link to="/tools/expense-booking" className={BTN}>Old Tally XML tool</Link>}
@@ -243,8 +243,8 @@ export function BookingAssistantPage() {
 
       <div className="mx-auto max-w-page px-4 pb-4 sm:px-6 lg:px-8">
         <SegmentedControl aria-label="Way to book" value={view} onChange={setView} options={[
-          { id: 'xml', label: 'Upload and make XML' },
           { id: 'ask', label: 'Ask how to book' },
+          { id: 'xml', label: 'Upload and make XML' },
         ]} />
       </div>
       {view === 'xml' && <PageBody><InvoiceXmlPanel /></PageBody>}

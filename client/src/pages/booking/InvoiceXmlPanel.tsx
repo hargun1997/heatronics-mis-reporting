@@ -7,7 +7,7 @@ import { Empty, InfoTip, Panel, StepNo } from '../../components/ui/states';
 import { Button } from '../../components/ui/Button';
 import { StatusPill, type PillTone } from '../../components/ui/StatusPill';
 import { confirmDialog, toast } from '../../components/ui/feedback';
-import { inrFull } from '../../utils/money';
+import { inrExact } from '../../utils/money';
 import { loadXlsx } from '../../utils/xlsxLazy';
 import {
   balanced, buildVouchers, checkSteps, HEADS, mergeOverride, type Bill, type Ctx, type OverrideChange, type Voucher, type VoucherStatus,
@@ -20,6 +20,7 @@ const KEY = 'mis.book-invoice.v1';
 const STATUS: Record<VoucherStatus, { word: string; tone: PillTone }> = {
   review: { word: 'To approve', tone: 'info' },
   check: { word: 'Check', tone: 'warning' },
+  ambiguous: { word: 'Ambiguous', tone: 'brand' },
   ready: { word: 'Approved', tone: 'positive' },
   skip: { word: 'Not booked', tone: 'neutral' },
   exported: { word: 'In XML', tone: 'neutral' },
@@ -55,7 +56,7 @@ export function InvoiceXmlPanel() {
   const vouchers = useMemo(() => buildVouchers(bills, new Set(), ctx).map((v): Voucher => (v.status !== 'exported' && accepted.has(v.id) ? { ...v, status: 'ready' } : v)), [bills, accepted, ctx]);
   const inFile = exportable(vouchers);
   const reading = jobs.filter((j) => j.state === 'reading').length;
-  const todo = vouchers.filter((v) => v.status === 'review' || v.status === 'check').length;
+  const todo = vouchers.filter((v) => v.status === 'review' || v.status === 'check' || v.status === 'ambiguous').length;
 
   const read = (file: File, head: string) => {
     setJobs((cur) => [...cur.filter((j) => j.name !== file.name), { name: file.name, state: 'reading', file, headId: head }]);
@@ -158,7 +159,7 @@ export function InvoiceXmlPanel() {
           </div>
           <div className="space-y-4">
             <Panel title="Download" action={<InfoTip label="What goes in the XML">Only approved vouchers with a bill number and a date, debit equal to credit.</InfoTip>}>
-              <p className="text-sm text-slate-800">{plural(inFile.length, 'voucher')} approved · {inrFull(inFile.reduce((a, v) => a + v.bill.total, 0))}</p>
+              <p className="text-sm text-slate-800">{plural(inFile.length, 'voucher')} approved · {inrExact(inFile.reduce((a, v) => a + v.bill.total, 0))}</p>
               {todo > 0 && <p className="mt-1 text-xs text-slate-600">{todo} still to approve.</p>}
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button variant="primary" icon={<Download size={16} />} disabled={!inFile.length || reading > 0} onClick={() => void download(true)}>XML and guide</Button>
