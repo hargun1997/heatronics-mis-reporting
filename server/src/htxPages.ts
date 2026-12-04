@@ -161,6 +161,14 @@ export const HTX_PAGES: HtxCatalog = {
       ]
     },
     {
+      "id": "salaryvouchers",
+      "name": "Salary vouchers",
+      "group": "More",
+      "paths": [
+        "/accounts/salary-vouchers"
+      ]
+    },
+    {
       "id": "people",
       "name": "People and reminders",
       "group": "More",

@@ -29,7 +29,10 @@ import type { WorkTask } from './workStore.js';
 // v3 (9 Nov 2026): TDS planning — pay last month's TDS by the 7th (March by 30 April) with the TDS plan shown live, and the
 // quarterly 26Q / 24Q return.
 // v4 (30 Nov 2026): Flipkart is in Tally (totals) + the Flipkart Seller API (product split), so its two uploads leave the 10th checklist.
-export const CALENDAR_VERSION = 4;
+// v5 (4 Dec 2026): the voucher tools sit on their tasks — 3rd expense invoices = Monthly expense vouchers, weekly + 4th bank tasks =
+// Bank vouchers, 5th salary = Salary vouchers (each task shows that month's work live); employer PF / ESI and the Jitin / Saurabh JVs
+// are their own 5th task, by hand.
+export const CALENDAR_VERSION = 5;
 
 const H = (id: string) => `/handbook#${id}`;
 const BANKS = [
@@ -75,7 +78,9 @@ export const CALENDAR_TASKS: Partial<WorkTask>[] = [
     cadence: 'weekly',
     dueWeekday: 1,
     howTo: 'c9',
-    description: 'Download last week’s statement for each bank and reconcile it with the bank ledger in Tally. Every line should be matched or explained.',
+    description: 'Download last week’s statement for each bank. Upload it on Bank vouchers. Approve the lines Tally does not have and import the XML. Every line should be matched or explained.',
+    live: 'bank-vouchers',
+    links: [{ label: 'Bank vouchers', url: '/accounts/bank-vouchers' }],
     checklist: BANKS.map((b) => ({ ...b, hint: 'Statement downloaded and reconciled' })),
   },
   {
@@ -160,8 +165,10 @@ export const CALENDAR_TASKS: Partial<WorkTask>[] = [
     dueDay: 3,
     arrears: true,
     howTo: 'c27-overview',
-    description: 'Collect every expense invoice for last month and book it in the right ledger. Ask the Booking assistant if unsure.',
+    description: 'Upload every expense invoice for last month on Monthly expense vouchers. Approve each voucher. Import the XML into Tally.',
+    live: 'expense-vouchers',
     links: [
+      { label: 'Monthly expense vouchers', url: '/accounts/expense-vouchers' },
       { label: 'Amazon fee invoices', url: 'https://sellercentral.amazon.in/tax/seller-fee-invoices' },
       { label: 'Shiprocket bills', url: 'https://app.shiprocket.in/seller/bills/invoices' },
       { label: 'Easebuzz invoices', url: 'https://dashboard.easebuzz.in/payouts/invoices' },
@@ -216,7 +223,9 @@ export const CALENDAR_TASKS: Partial<WorkTask>[] = [
     dueDay: 4,
     arrears: true,
     howTo: 'c16-m5-close',
-    description: 'Every line of last month’s statements is booked and reconciled; nothing left in Suspense.',
+    description: 'Every line of last month’s statements is booked and reconciled; nothing left in Suspense. Bank vouchers shows what is still not in Tally.',
+    live: 'bank-vouchers',
+    links: [{ label: 'Bank vouchers', url: '/accounts/bank-vouchers' }],
     checklist: BANKS.map((b) => ({ ...b, hint: 'All lines booked, closing balance matches' })),
   },
   {
@@ -228,9 +237,30 @@ export const CALENDAR_TASKS: Partial<WorkTask>[] = [
     cadence: 'monthly',
     dueDay: 5,
     arrears: true,
+    description: 'Upload the salary sheet and the advances on Salary vouchers. Approve the voucher (salary, PF, ESI, TDS, advances). Import the XML into Tally.',
+    live: 'salary-vouchers',
+    links: [{ label: 'Salary vouchers', url: '/accounts/salary-vouchers' }],
     checklist: [
       { id: 'attendance', label: 'Attendance shared' },
-      { id: 'salary', label: 'Salary expense booked' },
+      { id: 'salary', label: 'Salary voucher imported' },
+    ],
+  },
+  {
+    ...base,
+    id: 'cal-m05-statutory-jv',
+    title: '5th · Employer PF and ESI, and the Jitin and Saurabh JVs',
+    area: 'Month-end close',
+    roleLabel: 'Accountant',
+    cadence: 'monthly',
+    dueDay: 5,
+    arrears: true,
+    description: 'Book the employer PF and ESI share. Pass the JVs for the payments to Jitin & Co. (PF / ESI) and Saurabh (TDS) against the challans. Enter these by hand in Tally.',
+    dependsOn: ['cal-m05-salary'],
+    checklist: [
+      { id: 'pf', label: 'Employer PF booked' },
+      { id: 'esi', label: 'Employer ESI booked' },
+      { id: 'jitin', label: 'Jitin & Co. payment JV against the PF / ESI challans' },
+      { id: 'saurabh', label: 'Saurabh payment JV against the TDS challan' },
     ],
   },
   {

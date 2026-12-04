@@ -5,6 +5,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { AmazonStockPanel } from './AmazonStockPanel';
 import { TdsTaskPanel } from './TdsTaskPanel';
+import { BankVouchersTaskPanel, ExpenseVouchersTaskPanel, SalaryVouchersTaskPanel } from './VoucherTaskPanels';
 import { Link, useNavigate } from 'react-router-dom';
 import { ExternalLink as ArrowTopRightOnSquareIcon, BellRing as BellAlertIcon, BookOpen as BookOpenIcon, CloudUpload as CloudArrowUpIcon, Link as LinkIcon } from 'lucide-react';
 import { getHandbook } from '../../data/handbook/handbook';
@@ -315,6 +316,9 @@ export function TaskPanel({
 
       {task.live === 'amazon-stock' && workPeriod && /^\d{4}-\d{2}$/.test(workPeriod) && <AmazonStockPanel month={workPeriod} />}
       {task.live === 'tds' && workPeriod && /^\d{4}-\d{2}$/.test(workPeriod) && <TdsTaskPanel month={workPeriod} />}
+      {task.live === 'expense-vouchers' && workPeriod && <ExpenseVouchersTaskPanel period={workPeriod} />}
+      {task.live === 'bank-vouchers' && workPeriod && <BankVouchersTaskPanel period={workPeriod} />}
+      {task.live === 'salary-vouchers' && workPeriod && <SalaryVouchersTaskPanel period={workPeriod} />}
       {(task.dependsOn?.length ?? 0) > 0 && <DependsOn task={task} state={state} today={today} />}
       {(task.checklist?.length ?? 0) > 0 && workPeriod && <Checklist task={task} state={state} period={workPeriod} reload={reload} />}
 
