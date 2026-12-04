@@ -16,6 +16,8 @@ export const STATE_BY_CODE: Record<string, string> = {
 
 export const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 export const stateOf = (gstin?: string | null) => (gstin && GSTIN_RE.test(gstin) ? STATE_BY_CODE[gstin.slice(0, 2)] ?? `State ${gstin.slice(0, 2)}` : null);
+/** A foreign supplier's Indian registration for online services (OIDAR): "99" + year + 3-letter country + … ("9921SGP29003OS0"). */
+export const isOidar = (gstin?: string | null) => !!gstin && /^99\d{2}[A-Z]{3}\d{5}[A-Z0-9]{3}$/.test(gstin);
 export const isOwnGstin = (gstin?: string | null) => !!gstin && GSTIN_RE.test(gstin) && gstin.slice(2, 12) === OWN_PAN;
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -34,6 +36,8 @@ export interface Head {
   tds?: { section: string; rate: number };
   /** Transporter (GTA) bills: GST on reverse charge when the bill charges none. */
   rcm?: boolean;
+  /** Reverse charge rate when the bill says GST is payable by us (GTA 5 %). Default 18 %. */
+  rcmRate?: number;
   confirmed: boolean;
 }
 
@@ -49,7 +53,7 @@ export const HEADS: Head[] = [
   { id: 'easebuzz', label: 'Easebuzz', files: 'MDR invoice', partyLedger: 'Easebuzz Collection A/c', expenseLedger: 'PG Transaction Fee - Easebuzz', settle: 'collection', confirmed: true },
   { id: 'shiprocket', label: 'Shiprocket', files: 'Freight invoices', partyLedger: 'ShipRocket Collection', expenseLedger: 'Freight Charges (Shiprocket)', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'delhivery', label: 'Delhivery', files: 'Freight invoices', partyLedger: 'Delhivery Limited', expenseLedger: 'Warranty Shipping - DelhiveryOne', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: true },
-  { id: 'porter', label: 'Porter', files: 'Trip invoices', partyLedger: 'Porter', expenseLedger: 'Freight Inward - Porter/Transport', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'porter', label: 'Porter', files: 'Monthly tax invoice', partyLedger: 'Porter', expenseLedger: 'Freight Inward - Porter/Transport', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, rcmRate: 0.05, confirmed: true },
   { id: 'shopflo', label: 'Shopflo', files: 'Monthly invoice', partyLedger: 'SHOPFLO TECHNOLOGIES PVT LTD', expenseLedger: 'Checkout Fee - Shopflo', settle: 'creditor', tds: { section: '194J', rate: 0.02 }, confirmed: true },
   { id: 'other', label: 'Other bills', files: 'Any other expense bill', partyLedger: 'Read from the bill', expenseLedger: 'Picked from past vouchers', settle: 'creditor', confirmed: false },
 ];
@@ -105,6 +109,10 @@ export interface Bill {
   items?: { description: string; amount: number }[];
   /** The invoice a credit note reverses, when printed. */
   againstBill?: string;
+  /** The bill says GST is payable by us on reverse charge. */
+  reverseCharge?: boolean;
+  /** Paid in full by an advertising / promotional credit: no money paid. Not booked. */
+  paidByCredit?: boolean;
 }
 
 /**
@@ -167,8 +175,11 @@ export interface Learned {
   /** Voucher type this party's past bills / credit notes used in Tally. */
   voucherType?: string;
   creditType?: string;
-  /** Every expense ledger the party's past vouchers used, most used first. */
+  /** Every expense ledger the party's past vouchers used (same kind first), then the other ledgers of the same groups (count 0). */
   expenseLedgers?: { ledger: string; count: number }[];
+  /** Past bills of the same kind and how many of them carried TDS. */
+  tdsSeen?: { with: number; of: number };
+  basis?: 'series' | 'party';
 }
 
 /** Real ledger names from Tally (GET /api/expense-vouchers/context). Without it the generic names are used and flagged. */
@@ -213,6 +224,8 @@ export const TAX_WORDS: Record<TaxKind, string> = {
 export interface TaxCall {
   kind: TaxKind;
   rate: number; // 0.18, 0.05 …
+  /** GST charged with no input credit: it goes into the expense. */
+  gstToCost?: boolean;
   /** Why, in one line (ASD-STE100). */
   why: string;
   /** Problems found on the bill. */
@@ -232,10 +245,16 @@ export function detectTax(b: Bill, head: Head): TaxCall {
   else if (!isOwnGstin(b.billedToGstin)) issues.push('The bill is billed to a GSTIN that is not ours. Ask for a new bill.');
   const buyerState = buyer.slice(0, 2);
 
+  // A foreign supplier registered in India for online services (OIDAR, GSTIN "99…", e.g. Shopify) that charged IGST: no reverse
+  // charge, and no input credit (the bill is not in GSTR-2B), so the GST is part of the cost.
+  if ((b.foreign || isOidar(b.supplierGstin)) && printed > 0) {
+    return { kind: 'none', rate: 0, gstToCost: true, why: 'Foreign supplier charged IGST (online services). No reverse charge and no input credit: the GST is part of the cost.', issues: [...issues.filter((i) => !/no Heatronics GSTIN/.test(i)), 'Add our GSTIN to this account, so that the next bills give input credit.'] };
+  }
   if (b.foreign) {
     return { kind: 'rcm-igst', rate: 0.18, why: 'Supplier is outside India. Pay IGST on reverse charge (import of services).', issues };
   }
   if (!b.supplierGstin) {
+    if (b.reverseCharge && printed === 0) return { kind: 'rcm-cgst-sgst', rate: head.rcmRate ?? 0.18, why: 'The bill says GST is payable by us on reverse charge.', issues };
     if (head.rcm) return { kind: 'rcm-cgst-sgst', rate: GTA_RCM_RATE, why: 'Transporter bill with no GSTIN. Pay GST on reverse charge.', issues };
     if (printed > 0) issues.push('The bill charges GST but shows no supplier GSTIN. Do not take input credit.');
     return { kind: 'none', rate: 0, why: 'Supplier has no GSTIN. No input credit.', issues };
@@ -243,6 +262,10 @@ export function detectTax(b: Bill, head: Head): TaxCall {
   if (!GSTIN_RE.test(b.supplierGstin)) issues.push('The supplier GSTIN is not valid. Check it on the GST portal.');
   const same = b.supplierGstin.slice(0, 2) === buyerState;
 
+  if (printed === 0 && b.reverseCharge) {
+    const r = head.rcmRate ?? 0.18;
+    return { kind: same ? 'rcm-cgst-sgst' : 'rcm-igst', rate: r, why: `The bill says GST is payable by us on reverse charge. ${same ? 'CGST + SGST' : 'IGST'} at ${Math.round(r * 100)}%.`, issues };
+  }
   if (printed === 0) {
     if (head.rcm) {
       return { kind: same ? 'rcm-cgst-sgst' : 'rcm-igst', rate: GTA_RCM_RATE, why: `Transporter charged no GST. Pay ${same ? 'CGST + SGST' : 'IGST'} on reverse charge at 5%.`, issues };
@@ -301,23 +324,27 @@ export function ledgersToCreate(vs: Voucher[]): { ledger: string; kind: Line['ki
   return [...m.values()].sort((a, b) => b.vouchers.length - a.vouchers.length);
 }
 
-const STOPW = new Set(['fee', 'fees', 'charge', 'charges', 'amazon', 'shiprocket', 'flipkart', 'service', 'services', 'the', 'and', 'for', 'with', 'india', 'pvt', 'ltd']);
-const wordsOf = (s: string) => new Set((s.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter((w) => !STOPW.has(w)));
+const STOPW = new Set(['fee', 'fees', 'charge', 'charges', 'amazon', 'shiprocket', 'flipkart', 'service', 'services', 'the', 'and', 'for', 'with', 'india', 'pvt', 'ltd', 'fba']);
+const wordsOf = (s: string) => new Set((s.toLowerCase().replace(/charge\s*back/g, 'chargeback').match(/[a-z]{3,}/g) ?? []).filter((w) => !STOPW.has(w)));
+/** Two words are the same when equal, or when they share their first 7 letters (Tally's "Processig" = "Processing"). */
+const sameWord = (a: string, b: string) => a === b || (a.length >= 7 && b.length >= 7 && a.slice(0, 7) === b.slice(0, 7));
 /** Fee lines → expense ledgers (summed per ledger). No usable lines = one line on the main ledger. */
 export function splitItems(b: Bill, main: string, known?: Set<string>): { ledger: string; amount: number; unmatched: string[] }[] {
   const items = (b.items ?? []).filter((i) => i.amount > 0);
   const sum = r2(items.reduce((a, i) => a + i.amount, 0));
   if (items.length < 2 || Math.abs(sum - b.taxable) > 1) return [{ ledger: main, amount: b.taxable, unmatched: [] }];
-  const past = (b.learned?.expenseLedgers ?? []).map((x) => x.ledger);
-  const pool = past.length ? past : [...(known ?? [])].filter((n) => wordsOf(n).size && /amazon|shiprocket|flipkart|blinkit/i.test(n) && new RegExp(b.headId, 'i').test(n));
+  // The party's ledgers (this kind of bill first, then its other ledgers, then the other ledgers of the same groups), else the known
+  // ledgers named for the head.
+  const learned = (b.learned?.expenseLedgers ?? []).map((x) => x.ledger);
+  const pool = learned.length ? learned : [...(known ?? [])].filter((n) => new RegExp(b.headId, 'i').test(n) && wordsOf(n).size);
   const out = new Map<string, { ledger: string; amount: number; unmatched: string[] }>();
   for (const it of items) {
-    const w = wordsOf(it.description);
+    const w = [...wordsOf(it.description)];
     let best = '', score = 0;
     for (const l of pool) {
-      const lw = wordsOf(l);
-      const s = [...w].filter((x) => lw.has(x)).length;
-      if (s > score) { best = l; score = s; }
+      const lw = [...wordsOf(l)];
+      const s = w.filter((x) => lw.some((y) => sameWord(x, y))).length;
+      if (s > score) { best = l; score = s; } // ties keep the earlier (more used) ledger
     }
     const ledger = score ? best : main;
     const row = out.get(ledger) ?? { ledger, amount: 0, unmatched: [] };
@@ -330,6 +357,23 @@ export function splitItems(b: Bill, main: string, known?: Set<string>): { ledger
   const diff = r2(b.taxable - rows.reduce((a, r) => a + r.amount, 0));
   if (diff) rows[0].amount = r2(rows[0].amount + diff);
   return rows;
+}
+
+const SUPPLIER_STOP = new Set(['private', 'limited', 'india', 'services', 'service', 'online', 'technologies', 'solutions', 'creditors', 'expenses', 'collection', 'seller', 'direct']);
+const nameWords = (s: string) => (s.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((w) => !SUPPLIER_STOP.has(w));
+/** Does the bill's supplier look like the head's party ("Shopify Commerce Singapore" under the Shopflo head does not)? */
+export const supplierFitsHead = (supplier: string, head: Head) => {
+  if (head.id === 'other' || !supplier || supplier === 'Not read') return true;
+  const hw = new Set([...nameWords(head.partyLedger), ...nameWords(head.label), ...nameWords(head.expenseLedger)]);
+  return nameWords(supplier).some((w) => hw.has(w));
+};
+/** TDS section from a TDS ledger name ("TDS Payable - 194J (Professional)" → 194J). */
+const sectionOf = (ledger?: string) => /\b(19[0-9][A-Z]{0,2})\b/.exec(ledger ?? '')?.[1];
+
+/** A supplier bill is a purchase-type voucher, a supplier credit note a Debit Note. Never Sales / Credit Note / Receipt / Payment / Journal. */
+export function rightFamily(type: string, credit: boolean): boolean {
+  if (/sales|credit note|receipt|payment|contra|journal|stock|delivery|order|memo/i.test(type)) return false;
+  return credit ? /debit note/i.test(type) : /purchase/i.test(type);
 }
 
 export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambiguous?: string | null; ctx?: Ctx } = {}): Voucher {
@@ -372,7 +416,13 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   const branchState = b.billedToGstin && b.billedToGstin !== HOME_GSTIN && isOwnGstin(b.billedToGstin) ? (STATE_BY_CODE[b.billedToGstin.slice(0, 2)] ?? '').toUpperCase() : '';
   const bg = branchState ? t?.byState?.[branchState] : undefined;
   const gIgst = bg?.igst ?? byRate('igst') ?? t?.igst, gCgst = bg?.cgst ?? byRate('cgst') ?? t?.cgst, gSgst = bg?.sgst ?? byRate('sgst') ?? t?.sgst;
-  const expense = b.pastLedger?.ledger ?? head.expenseLedger;
+  // A bill whose supplier is not the head's party (a Shopify bill in the Shopflo folder) never takes the head's ledgers.
+  const fits = supplierFitsHead(b.supplier, head) || !!b.learned?.partyLedger;
+  const supplierWord = nameWords(b.supplier)[0];
+  const ownExpense = !fits && supplierWord && known
+    ? [...known].find((n) => n.toLowerCase().includes(supplierWord) && !/receivable|debtor|sales|prepaid|cod\b|payable|creditor/i.test(n)) : undefined;
+  const expense = b.pastLedger?.ledger ?? (fits ? head.expenseLedger : ownExpense ?? PICK_LEDGER);
+  if (!fits) issues.push(`This bill is from ${b.supplier}, not ${head.label}. Check the party and the expense ledger.`);
   const lines: Line[] = [];
   const add = (side: Line['side'], key: string, kind: Line['kind'], ledger: string, amount: number) => {
     const name = o.ledgers?.[key]?.trim() || ledger;
@@ -380,7 +430,13 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   };
   // A bill with several fee lines (Amazon: storage, weight handling, pick and pack …) takes one expense ledger per kind of fee, as the
   // books do. Each line goes to the party's past ledger with the most words in common, else the main expense ledger.
-  const split = splitItems(b, expense, opts.ctx?.known);
+  const split = fits ? splitItems(b, expense, opts.ctx?.known) : [{ ledger: expense, amount: b.taxable, unmatched: [] as string[] }];
+  // GST with no input credit (a foreign online-services bill) is part of the cost: each expense line takes its share.
+  const toCost = tax.gstToCost ? r2(b.igst + b.cgst + b.sgst) : 0;
+  if (toCost) {
+    let left = toCost;
+    split.forEach((x, i) => { const share = i === split.length - 1 ? left : r2((toCost * x.amount) / (b.taxable || 1)); x.amount = r2(x.amount + share); left = r2(left - share); });
+  }
   split.forEach((x, i) => add('Dr', i ? `expense-${i + 1}` : 'expense', 'expense', x.ledger, x.amount));
   for (const x of split.filter((y) => y.unmatched.length)) issues.push(`No past ledger fits ${x.unmatched.map((u) => `"${u}"`).join(', ')}. It is put on ${x.ledger}. Check it.`);
   const printed = r2(b.igst + b.cgst + b.sgst);
@@ -403,16 +459,24 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
     add('Cr', 'rcm-cgst-pay', 'rcm', t?.rcmCgstPayable ?? 'RCM CGST Payable', half);
     add('Cr', 'rcm-sgst-pay', 'rcm', t?.rcmSgstPayable ?? 'RCM SGST Payable', half);
   }
-  // Credit notes carry no TDS (the books: Meta and Amazon debit notes have none).
-  const tdsRule = o.tds !== undefined ? o.tds : isCr ? null : head.tds ?? null;
+  // TDS as the books do it for this kind of bill: credit notes never (Meta and Amazon debit notes have none); a bill series the books
+  // never deducted on (Amazon KA- / HR- fee bills) none; a series they deducted on (Amazon ADS- ads bills) the head's rule; a foreign
+  // supplier or a bill paid by ad credit none.
+  const seen = b.learned?.tdsSeen;
+  const neverInBooks = !!seen && seen.with === 0 && seen.of >= (b.learned?.basis === 'series' ? 1 : 2);
+  const usualInBooks = !!seen && seen.with > 0 && seen.with * 2 >= seen.of;
+  const learnedSection = sectionOf(b.learned?.tdsLedger);
+  const defaultTds = isCr || b.paidByCredit || b.foreign || isOidar(b.supplierGstin) || neverInBooks ? null
+    : head.tds ?? (usualInBooks && learnedSection ? { section: learnedSection, rate: 0.02 } : null);
+  const tdsRule = o.tds !== undefined ? o.tds : defaultTds;
   const tds = tdsRule ? { ...tdsRule, amount: r2(b.taxable * tdsRule.rate) } : null;
   if (tds) add('Cr', 'tds', 'tds', (o.tds === undefined ? b.learned?.tdsLedger : undefined) ?? t?.tds[tds.section] ?? `TDS Payable ${tds.section}`, tds.amount);
   const forwardGst = tax.kind === 'igst' || tax.kind === 'cgst-sgst' ? printed : 0;
-  const party = r2(b.taxable + forwardGst - (tds?.amount ?? 0));
+  const party = r2(b.taxable + forwardGst + toCost - (tds?.amount ?? 0));
   if ((tax.kind === 'igst' || tax.kind === 'cgst-sgst') && printed === 0) issues.push('The bill shows no GST, but the voucher takes input GST. Check the tax type.');
   // Fees taken from a payout settle against the head's collection ledger. Other bills go to the supplier's own ledger.
-  const partyLedger = head.settle === 'collection'
-    ? head.partyLedger
+  const partyLedger = !fits ? b.supplier
+    : head.settle === 'collection' ? head.partyLedger
     : b.learned?.partyLedger ?? (head.id === 'other' ? b.supplier : head.partyLedger);
   add('Cr', 'party', 'party', partyLedger, party);
   // A credit note reverses the bill: every line goes to the other side (Debit Note voucher).
@@ -434,11 +498,16 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   // Checked in the books (Oct–Nov 2026): every expense bill is "Purchase-Expense" (branch bills too), every credit note "Debit Note".
   const base = credit ? 'Debit Note' : 'Purchase-Expense';
   const wanted = o.voucherType?.trim();
-  const tries = wanted ? [wanted] : [credit ? b.learned?.creditType : b.learned?.voucherType, base].filter((x): x is string => !!x);
+  // A learned type counts only when it is of the right family (an older read learned "Sales-Amazon-HARYANA" from Amazon's sales
+  // vouchers, which carry Amazon's GSTIN: that voucher imported as a SALE). A type picked by hand of the wrong family stays, as a problem.
+  const learnedType = credit ? b.learned?.creditType : b.learned?.voucherType;
+  const tries = wanted ? [wanted] : [learnedType && rightFamily(learnedType, credit) ? learnedType : undefined, base].filter((x): x is string => !!x);
   const vType = tries.map((t) => resolveType(t, opts.ctx?.types)).find((t): t is string => !!t) ?? tries[tries.length - 1];
   if (opts.ctx?.types?.length && !resolveType(vType, opts.ctx.types)) issues.push(`The voucher type "${vType}" is not in Tally. Pick a voucher type Tally has.`);
+  if (!rightFamily(vType, credit)) issues.push(`The voucher type "${vType}" is not a ${credit ? 'Debit Note' : 'purchase'} type. A ${credit ? 'credit note' : 'bill'} must be a ${credit ? 'Debit Note' : 'Purchase-Expense'} voucher.`);
 
-  const status: VoucherStatus = b.exportedIn ? 'exported' : opts.duplicateOf ? 'skip'
+  if (b.paidByCredit) issues.unshift('Paid in full by advertising credit: no money paid. Not booked.');
+  const status: VoucherStatus = b.exportedIn ? 'exported' : opts.duplicateOf || b.paidByCredit ? 'skip'
     : opts.ambiguous || b.confidence < 0.9 ? 'ambiguous' : issues.length ? 'check' : 'review';
   return {
     id: b.id,

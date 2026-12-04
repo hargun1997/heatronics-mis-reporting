@@ -262,6 +262,7 @@ export function buildSalaryVoucher(emps: Employee[], s: SalarySettings, ctx: Sal
     for (const l of miss.filter((x) => !missingOwn.includes(x))) issues.push(`The ledger "${l}" is not in Tally. Create it in Tally first, or pick another.`);
   }
   if (ctx.types?.length && !ctx.types.some((t) => t.toLowerCase() === s.voucherType.toLowerCase())) issues.push(`The voucher type "${s.voucherType}" is not in Tally. Pick a voucher type Tally has.`);
+  if (!/journal/i.test(s.voucherType) || /sales|purchase|note|payment|receipt|contra/i.test(s.voucherType)) issues.push(`The voucher type "${s.voucherType}" is not a Journal type. The salary voucher must be a Journal.`);
   return { lines, rows, issues, dr, cr: crT, included, leftOut, totals, toCreate };
 }
 

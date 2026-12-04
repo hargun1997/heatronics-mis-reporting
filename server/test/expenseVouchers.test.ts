@@ -8,7 +8,7 @@ import {
 import { checkGuide, exportable, tallyXml } from '../../client/src/data/expenseVouchers/exports.ts';
 
 const bill = (x: Partial<Bill>): Bill => ({
-  id: 'x', headId: 'amazon', file: 'f.pdf', supplier: 'Supplier', supplierGstin: '27AACCF3970N1ZY', billedToGstin: HOME_GSTIN,
+  id: 'x', headId: 'amazon', file: 'f.pdf', supplier: 'Not read', supplierGstin: '27AACCF3970N1ZY', billedToGstin: HOME_GSTIN,
   billNo: 'B1', date: '2026-11-30', taxable: 1000, igst: 180, cgst: 0, sgst: 0, total: 1180, confidence: 0.99, ...x,
 });
 
@@ -86,7 +86,10 @@ test('hand changes: voucher type, any line ledger, tax type, TDS, narration; und
   assert.equal(v.tds, null);
   assert.equal(v.lines.find((l) => l.kind === 'party')?.amount, 1180);
   assert.equal(v.narration, 'Meta ads Nov');
-  assert.equal(v.status, 'review', 'a changed voucher waits for a new approval (the page drops the old one)');
+  // A bill set by hand to a Journal is kept as typed, but it is a problem: a supplier bill is a purchase voucher.
+  assert.equal(v.status, 'check');
+  assert.ok(v.issues.some((i) => /not a purchase type/.test(i)));
+  assert.equal(buildVoucher(bill({ override: { voucherType: 'Purchase-Expense' } })).status, 'review', 'a changed voucher waits for a new approval (the page drops the old one)');
   assert.ok(balanced(v));
   // A ledger set back to its suggestion drops out of the override.
   const back = mergeOverride(o, { ledger: { key: 'igst', name: 'Input IGST', suggested: 'Input IGST' } });
@@ -178,18 +181,102 @@ test('only Tally voucher types and ledgers: past type first, names matched, the 
   const known = new Set(['ShipRocket Collection A/C', 'Freight Charges (Shiprocket)', 'IGST Input - 18%', 'TDS Payable - 194C']);
   assert.equal(resolveLedger('ShipRocket Collection', known), 'ShipRocket Collection A/C');
   assert.equal(resolveLedger('New Vendor', known), null);
-  const ctx = { tax: { igst: 'IGST Input - 18%', tds: { '194C': 'TDS Payable - 194C' } }, known, types: ['Purchase-Expense', 'Journal', 'Debit Note'] };
+  const ctx = { tax: { igst: 'IGST Input - 18%', tds: { '194C': 'TDS Payable - 194C' } }, known, types: ['Purchase-Expense', 'Purchase-Services', 'Journal', 'Debit Note', 'Sales-Amazon-HARYANA'] };
   const v = buildVoucher(bill({ headId: 'shiprocket', supplierGstin: '06AAECB7131Q1ZE' }), { ctx });
   assert.equal(v.voucherType, 'Purchase-Expense');
   assert.equal(v.lines.find((l) => l.kind === 'party')?.ledger, 'ShipRocket Collection A/C');
   assert.deepEqual(v.toCreate, []);
-  // A party's own past voucher type wins; a type Tally does not have is never used.
-  const past = buildVoucher(bill({ headId: 'shiprocket', learned: { pastVouchers: 3, voucherType: 'Journal' } }), { ctx });
-  assert.equal(past.voucherType, 'Journal');
+  // A party's own past purchase type wins; a learned type of another family (Journal, Sales) is never used.
+  const past = buildVoucher(bill({ headId: 'shiprocket', learned: { pastVouchers: 3, voucherType: 'Purchase-Services' } }), { ctx });
+  assert.equal(past.voucherType, 'Purchase-Services');
+  for (const wrong of ['Journal', 'Sales-Amazon-HARYANA']) {
+    const w = buildVoucher(bill({ headId: 'shiprocket', learned: { pastVouchers: 3, voucherType: wrong } }), { ctx });
+    assert.equal(w.voucherType, 'Purchase-Expense', wrong);
+  }
   const branch = buildVoucher(bill({ headId: 'shiprocket', billedToGstin: '29AAGCH6109J1ZC' }), { ctx });
   assert.equal(branch.voucherType, 'Purchase-Expense');
   assert.ok(!branch.issues.some((i) => /voucher type/.test(i)));
   const other = buildVoucher(bill({ headId: 'other', supplier: 'New Vendor' }), { ctx });
   assert.deepEqual(other.toCreate, ['New Vendor']);
   assert.equal(ledgersToCreate([other])[0].kind, 'party');
+});
+
+// November 2026 end-to-end run (4 Dec 2026): every problem found when the month's bills went through to the XML. Synthetic data.
+test('Nov run: a learned Sales voucher type is never used, and the XML refuses a bill of the wrong family', async () => {
+  const { tallyXml, exportable } = await import('../../client/src/data/expenseVouchers/exports.ts');
+  const v = buildVoucher(bill({ learned: { pastVouchers: 30, voucherType: 'Sales-Amazon-HARYANA' } }));
+  assert.equal(v.voucherType, 'Purchase-Expense');
+  const forced = { ...buildVoucher(bill({ override: { voucherType: 'Sales-Amazon-HARYANA' } })), status: 'ready' as const };
+  assert.equal(exportable([forced]).length, 0);
+  assert.ok(!tallyXml([forced]).includes('Sales-Amazon'));
+});
+
+test('Nov run: the server learns from bill vouchers only, takes the party the books used for the GSTIN, and the same bill series', async () => {
+  const { learnForBill } = await import('../src/services/expenseVouchers.ts');
+  const L = (name: string, group: string, primary: string, gstin = '') => ({ name, group, primary, gstin, registration: '', state: '', pan: '', opening: 0, billWise: false, tds: '', gstApplicable: '', taxType: '', dutyHead: '' });
+  const masters = { ledgers: [L('Amazon Expenses (Creditors)', 'Amazon Creditors', 'Current Liabilities'), L('Amazon Seller Debtor (KA)', 'Sundry Debtors', 'Current Assets', '29AAICA3918J1ZE'),
+    L('Amazon Ads', 'Amazon Channel Fees', 'Indirect Expenses'), L('Listing Fees - Amazon', 'Amazon Channel Fees', 'Indirect Expenses'), L('Removal Fee- Amazon', 'Amazon Channel Fees', 'Indirect Expenses'),
+    L('Refund Processig Fee- Amazon', 'Amazon Channel Fees', 'Indirect Expenses'), L('Amazon Sales', 'Ecommerce Sales', 'Sales Accounts')] };
+  let n = 0;
+  const V = (type: string, party: string, ref: string, lines: [string, number][]) => ({ guid: `g${++n}`, date: '2026-10-31', type, number: String(n), party, reference: ref, referenceDate: '', narration: '', partyGstin: '29AAICA3918J1ZE', cancelled: false, optional: false, inventory: [], lines: lines.map(([ledger, amount]) => ({ ledger, amount })) });
+  const A = 'Amazon Expenses (Creditors)';
+  const vouchers = [
+    V('Purchase-Expense', A, 'ADS-2627-1', [[A, -100], ['Amazon Ads', 90], ['IGST Input - 18%', 12], ['TDS Payable - 194C (Contractors)', -2]]),
+    V('Purchase-Expense', A, 'KA-2627-1', [[A, -100], ['Listing Fees - Amazon', 85], ['IGST Input - 18%', 15]]),
+    V('Purchase-Expense', A, 'KA-2627-2', [[A, -100], ['Refund Processig Fee- Amazon', 85], ['IGST Input - 18%', 15]]),
+    ...Array.from({ length: 5 }, () => V('Sales-Amazon-KARNATAKA', 'Amazon Seller A/c', '', [['Amazon Seller A/c', 100], ['Amazon Sales', -100]])),
+  ];
+  const fee = learnForBill({ supplier: 'Amazon Seller Services Private Limited', supplierGstin: '29AAICA3918J1ZE', billNo: 'KA-2627-9' }, vouchers as never, masters as never);
+  assert.equal(fee.partyLedger, A, 'the GSTIN is on a debtor ledger too: the books use the creditor');
+  assert.equal(fee.voucherType, 'Purchase-Expense');
+  assert.deepEqual(fee.tdsSeen, { with: 0, of: 2 });
+  assert.equal(fee.basis, 'series');
+  assert.ok(fee.expenseLedgers?.some((x) => x.ledger === 'Refund Processig Fee- Amazon'), '"Processig" holds "cess": it is not a tax ledger');
+  assert.ok(fee.expenseLedgers?.some((x) => x.ledger === 'Removal Fee- Amazon'), 'a ledger of the same group the party never used');
+  const ads = learnForBill({ supplier: 'Amazon Seller Services Private Limited', supplierGstin: '29AAICA3918J1ZE', billNo: 'ADS-2627-9' }, vouchers as never, masters as never);
+  assert.equal(ads.pastLedger?.ledger, 'Amazon Ads');
+  assert.deepEqual(ads.tdsSeen, { with: 1, of: 1 });
+});
+
+test('Nov run: TDS as the books do it per bill series; fee lines find the group ledgers', () => {
+  const learned = { pastVouchers: 4, basis: 'series' as const, tdsSeen: { with: 0, of: 3 }, expenseLedgers: [{ ledger: 'Listing Fees - Amazon', count: 3 }, { ledger: 'Refund Processig Fee- Amazon', count: 0 }, { ledger: 'Shipping Charge Back Fee- Amazon', count: 0 }] };
+  const items = [{ description: 'Listing Fee', amount: 700 }, { description: 'Refund Processing Fee', amount: 200 }, { description: 'Shipping Chargeback Fee', amount: 100 }];
+  const v = buildVoucher(bill({ learned, items, pastLedger: { ledger: 'Listing Fees - Amazon', count: 3 } }));
+  assert.equal(v.tds, null, 'Amazon fee bills: no TDS in the books');
+  assert.deepEqual(v.lines.filter((l) => l.kind === 'expense').map((l) => l.ledger), ['Listing Fees - Amazon', 'Refund Processig Fee- Amazon', 'Shipping Charge Back Fee- Amazon']);
+  const ads = buildVoucher(bill({ billNo: 'ADS-1', learned: { pastVouchers: 1, basis: 'series', tdsSeen: { with: 1, of: 1 } } }));
+  assert.equal(ads.tds?.amount, 20);
+});
+
+test('Nov run: reverse charge stated on the bill (Porter GTA 5 %), foreign online-services IGST to cost, ad-credit bills not booked', () => {
+  const p = buildVoucher(bill({ headId: 'porter', supplierGstin: '07AAGCR8772D1Z4', igst: 0, total: 1000, reverseCharge: true }));
+  assert.equal(p.tax.kind, 'rcm-igst');
+  assert.equal(p.lines.find((l) => l.key === 'rcm-igst')?.amount, 50);
+  assert.ok(balanced(p));
+  const shop = buildVoucher(bill({ headId: 'other', supplier: 'Shopify Commerce Singapore Pte. Ltd.', supplierGstin: '9921SGP29003OS0', billedToGstin: null, igst: 180, total: 1180 }));
+  assert.equal(shop.tax.kind, 'none');
+  assert.equal(shop.lines.find((l) => l.kind === 'expense')?.amount, 1180);
+  assert.equal(shop.tds, null);
+  assert.ok(balanced(shop));
+  const credit = buildVoucher(bill({ headId: 'meta', billNo: '', igst: 0, total: 1, taxable: 1, paidByCredit: true }));
+  assert.equal(credit.status, 'skip');
+});
+
+test('Nov run: a bill in the wrong folder never takes that head\'s party; a voucher with a ledger to create stays out of the XML', async () => {
+  const { exportable } = await import('../../client/src/data/expenseVouchers/exports.ts');
+  const known = new Set(['SHOPFLO TECHNOLOGIES PVT LTD', 'Checkout Fee - Shopflo', 'Shopify Subscription', 'Shopify Prepaid Receivable', 'IGST Input - 18%']);
+  const v = buildVoucher(bill({ headId: 'shopflo', supplier: 'Shopify Commerce Singapore Pte. Ltd.', supplierGstin: '9921SGP29003OS0', billedToGstin: null }), { ctx: { tax: { tds: {} }, known, types: ['Purchase-Expense'] } });
+  assert.equal(v.lines.find((l) => l.kind === 'party')?.ledger, 'Shopify Commerce Singapore Pte. Ltd.');
+  assert.equal(v.lines.find((l) => l.kind === 'expense')?.ledger, 'Shopify Subscription');
+  assert.deepEqual(v.toCreate, ['Shopify Commerce Singapore Pte. Ltd.']);
+  assert.equal(exportable([{ ...v, status: 'ready' }]).length, 0);
+  // Bills before credit notes in the file.
+  const bills = [{ ...buildVoucher(bill({ id: 'c', billNo: 'KA-C-1', credit: true })), status: 'ready' as const }, { ...buildVoucher(bill({ id: 'b', billNo: 'KA-1' })), status: 'ready' as const }];
+  assert.deepEqual(exportable(bills).map((x) => x.bill.billNo), ['KA-1', 'KA-C-1']);
+});
+
+test('Nov run: a scrambled text layer (Porter) is not sent as text; a real one is', async () => {
+  const { readableText } = await import('../../client/src/utils/pdfText.ts');
+  assert.equal(readableText('Tax inv oc einv oc INumcb r 2077f0S2 TvDad luvNiD A₹21,60466 --­7-­‐CUTO HlTERIeOC'), false);
+  assert.equal(readableText('Tax Invoice\nInvoice Number: HR-2627-95883\nTotal Invoice amount INR 27885.87'), true);
 });

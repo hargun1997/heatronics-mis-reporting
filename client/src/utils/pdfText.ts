@@ -31,6 +31,15 @@ export async function pdfText(file: File, maxPages = 40): Promise<PdfText | null
   }
 }
 
-/** Enough real text on every page to read the bill from it (a scan gives almost none). */
+/** Enough real text on every page to read the bill from it (a scan gives almost none), and text a person can read: some PDFs
+ *  (Porter's monthly tax invoice, 4 Dec 2026) carry a text layer in a scrambled font ("TvDad luvNiD"). Such a file goes as the PDF. */
 export const usableText = (t: PdfText | null): t is PdfText =>
-  !!t && t.text.replace(/--- Page \d+ ---|\s+/g, '').length >= 120 * t.pages && /\d/.test(t.text);
+  !!t && t.text.replace(/--- Page \d+ ---|\s+/g, '').length >= 120 * t.pages && /\d/.test(t.text) && readableText(t.text);
+
+const BILL_WORDS = ['total', 'subtotal', 'invoice', 'bill', 'memo', 'note', 'receipt', 'gst', 'igst', 'cgst', 'sgst', 'gstin', 'amount', 'date'];
+/** A real text layer holds at least 3 bill words and few odd characters (soft hyphens, broken glyphs). */
+export function readableText(text: string): boolean {
+  const low = text.toLowerCase();
+  const odd = (text.match(/[\u00ad\u2010-\u2012\ufffd]/g) ?? []).length;
+  return BILL_WORDS.filter((w) => new RegExp(`\\b${w}\\b`).test(low)).length >= 3 && odd < text.length * 0.01;
+}

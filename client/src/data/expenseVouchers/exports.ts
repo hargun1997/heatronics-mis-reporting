@@ -6,7 +6,7 @@
 // 2. Check guide (sheets as rows): what the books must show after the import.
 // Pure. Tested in server/test/expenseVouchers.test.ts.
 import {
-  balanced, checkSteps, crTotal, drTotal, gstOf, headSums, isCredit, ledgerMoves, TAX_WORDS, type Voucher,
+  balanced, checkSteps, crTotal, drTotal, gstOf, headSums, isCredit, ledgerMoves, rightFamily, TAX_WORDS, type Voucher,
 } from './model';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
@@ -15,9 +15,14 @@ const amt = (n: number) => n.toFixed(2);
 
 export const TALLY_COMPANY = 'Heatronics Medical Devices Private Limited';
 
-/** Only vouchers a person approved (status ready) that balance and have a bill no. and date go into the file. */
+/** Only vouchers a person approved (status ready) that balance, have a bill no. and date, and carry a purchase / Debit Note type
+ *  go into the file (a last guard: a bill never leaves as a Sales voucher, even if it was approved). */
 export function exportable(vs: Voucher[]): Voucher[] {
-  return vs.filter((v) => v.status === 'ready' && balanced(v) && !!v.bill.billNo && /^\d{4}-\d{2}-\d{2}$/.test(v.bill.date));
+  // A voucher with a ledger Tally does not have stays out (Tally refuses the whole voucher). Bills come before credit notes, so a
+  // Debit Note's Agst Ref finds its bill when both are in one file.
+  return vs.filter((v) => v.status === 'ready' && balanced(v) && !!v.bill.billNo && /^\d{4}-\d{2}-\d{2}$/.test(v.bill.date)
+    && rightFamily(v.voucherType, isCredit(v.bill)) && !(v.toCreate?.length))
+    .sort((a, b) => Number(isCredit(a.bill)) - Number(isCredit(b.bill)));
 }
 
 export function voucherXml(v: Voucher): string {

@@ -21,8 +21,12 @@ export interface Learned {
   /** Voucher type this party's past bills / credit notes used in Tally (most used). */
   voucherType?: string;
   creditType?: string;
-  /** Every expense ledger the party's past vouchers used, most used first (for bills with several fee lines). */
+  /** Every expense ledger the party's past vouchers used, most used first, then the other ledgers of the same groups (count 0). */
   expenseLedgers?: { ledger: string; count: number }[];
+  /** Past bills of the same kind (same bill-number series when the books have one) and how many carried TDS. */
+  tdsSeen?: { with: number; of: number };
+  /** The past bills used: 'series' = same bill-number series (ADS-…, SRF…), 'party' = all bills of the party. */
+  basis?: 'series' | 'party';
 }
 
 export interface ReadBill {
@@ -52,6 +56,10 @@ export interface ReadBill {
   againstBill?: string;
   /** Fee lines before tax (bills that list several kinds of fee). */
   items?: { description: string; amount: number }[];
+  /** The bill says GST is payable by us on reverse charge. */
+  reverseCharge?: boolean;
+  /** Paid in full by an advertising / promotional credit (no money paid). */
+  paidByCredit?: boolean;
 }
 
 const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
@@ -63,6 +71,7 @@ Return ONLY one JSON object, no prose: {"bills":[ ... ]}. Each item has these ke
 page (1-based page where the bill starts), docType, vendor, vendorGstin, buyerGstin (the Heatronics GSTIN printed on the bill), invoiceNo, invoiceDate (YYYY-MM-DD), period, placeOfSupply, currency (INR unless shown),
 nature (one line: what was bought), taxable, cgst, sgst, igst, cess, tcs, roundOff, total, reverseCharge (true/false if stated), foreign (true when the supplier is outside India),
 items (the fee or charge lines before tax, as [{"description","amount"}], only when the bill lists more than one kind of fee; amounts before GST),
+paidByCredit (true when the bill says it was paid in full by an advertising or promotional credit, e.g. Meta "Payment method: Advertising credit"),
 confidence (0 to 1: how sure you are of the amounts and the invoice number), notes (anything unclear: blurred digits, cut-off totals, totals that do not add up).
 Numbers as plain numbers (no ₹, no commas). Check taxable + taxes (+ round off) = total for each bill; if not, say so in notes and lower confidence.
 docType is "tax invoice", "credit note" or "debit note". A credit note, credit memo, fee adjustment or refund document is docType "credit note": give its amounts as POSITIVE numbers and put the original invoice number in originalInvoiceNo.
@@ -97,6 +106,8 @@ export function normaliseRead(raw: unknown, input: { headId: string; file: strin
       }).filter((x) => x.description && x.amount > 0);
       if (items.length > 1) b.items = items;
     }
+    if (typeof r.reverseCharge === 'boolean') b.reverseCharge = r.reverseCharge;
+    if (r.paidByCredit === true) b.paidByCredit = true;
     if (credit) {
       b.credit = true;
       const orig = typeof r.originalInvoiceNo === 'string' ? r.originalInvoiceNo.trim().slice(0, 60) : '';
@@ -120,7 +131,8 @@ export function normaliseRead(raw: unknown, input: { headId: string; file: strin
 export function toBill(f: InvoiceFacts, x: { headId: string; file: string; id: string; page?: number; confidence: number; foreign?: boolean }): ReadBill {
   const igst = num0(f.igst), cgst = num0(f.cgst), sgst = num0(f.sgst);
   const taxable = num0(f.taxable) || (f.total != null ? r2(num0(f.total) - igst - cgst - sgst) : 0);
-  const gstin = f.vendorGstin && GSTIN_RE.test(f.vendorGstin) ? f.vendorGstin : null;
+  // An Indian GSTIN, or a foreign supplier's OIDAR registration ("9921SGP29003OS0", Shopify): both are kept.
+  const gstin = f.vendorGstin && (GSTIN_RE.test(f.vendorGstin) || /^99\d{2}[A-Z]{3}\d{5}[A-Z0-9]{3}$/.test(f.vendorGstin)) ? f.vendorGstin : null;
   const buyer = f.buyerGstin?.replace(/\s/g, '').toUpperCase();
   const missing: string[] = [];
   if (!f.invoiceNo) missing.push('bill number');
@@ -152,32 +164,72 @@ export function toBill(f: InvoiceFacts, x: { headId: string; file: string; id: s
 
 // ---------------------------------------------------------------------------------------------------------------------------
 
-const isTaxLedger = (name: string, m?: TallyLedger) => /\b(i|c|s|u)?gst\b|igst|cgst|sgst|utgst|cess|\btds\b|\btcs\b|rcm/i.test(name) || m?.taxType === 'GST' || m?.taxType === 'TDS';
+const isTaxLedger = (name: string, m?: TallyLedger) => /\b(i|c|s|u)?gst\b|igst|cgst|sgst|utgst|\bcess\b|\btds\b|\btcs\b|rcm/i.test(name) || m?.taxType === 'GST' || m?.taxType === 'TDS';
 const isMoneyLedger = (m?: TallyLedger) => !!m && /bank|cash/i.test(m.primary);
-const notBillType = (t: string) => /payment|receipt|contra/i.test(t);
+/** Supplier bill voucher types only. Checked in the books on 4 Dec 2026: Amazon's GSTIN is also the party GSTIN on the
+ *  marketplace SALES vouchers ("Sales-Amazon-HARYANA"), so a GSTIN match without this filter learned a Sales voucher type for a fee
+ *  bill. Journals stay for ledger / TDS learning only, never for the voucher type. */
+export const isBillType = (t: string) => /purchase|debit note|journal/i.test(t) && !/sales|credit note|receipt|payment|contra|stock|delivery|order|memo/i.test(t);
+const purchaseType = (t: string) => /purchase/i.test(t) && isBillType(t);
+const debitNoteType = (t: string) => /debit note/i.test(t) && isBillType(t);
 
-/** What the stored books say about this bill's party. */
-export function learnForBill(b: Pick<ReadBill, 'supplier' | 'supplierGstin' | 'billNo'>, vouchers: TallyVoucher[], masters: Pick<TallyMasters, 'ledgers'> | null): Learned {
-  const party = findParty(masters, b.supplier, b.supplierGstin ?? undefined);
+/** The bill-number series: the letters before the first digit ("ADS-2627-668064" → "ADS", "SRF27HR…" → "SRF", "KA-C-27-…" → "KA-C"). */
+export const billSeries = (no: string) => (/^[A-Za-z]+(?:-C(?=-))?/.exec(no.trim())?.[0] ?? '').toUpperCase();
+
+/** What the stored books say about this bill's party. Only supplier bill vouchers count (Purchase… / Debit Note / Journal). */
+export function learnForBill(b: Pick<ReadBill, 'supplier' | 'supplierGstin' | 'billNo'> & { credit?: boolean }, vouchers: TallyVoucher[], masters: Pick<TallyMasters, 'ledgers'> | null): Learned {
   const byName = new Map((masters?.ledgers ?? []).map((l) => [l.name, l]));
   const g = (b.supplierGstin ?? '').toUpperCase();
-  const mine = vouchers.filter((v) => !v.cancelled && !v.optional && !notBillType(v.type)
-    && ((party && (v.party === party.name || v.lines.some((l) => l.ledger === party.name))) || (g.length === 15 && v.partyGstin?.toUpperCase() === g)));
-  const exp = new Map<string, number>();
-  const tds = new Map<string, number>();
-  for (const v of mine) {
-    for (const l of v.lines) {
-      const m = byName.get(l.ledger);
-      if (l.ledger === party?.name || l.ledger === v.party) continue;
-      if (/\btds\b/i.test(l.ledger) && l.amount < 0) { tds.set(l.ledger, (tds.get(l.ledger) ?? 0) + 1); continue; }
-      if (l.amount > 0 && !isTaxLedger(l.ledger, m) && !isMoneyLedger(m)) exp.set(l.ledger, (exp.get(l.ledger) ?? 0) + 1);
+  const bills = vouchers.filter((v) => !v.cancelled && !v.optional && isBillType(v.type));
+  // The party the books used for this GSTIN wins over a name lookup in the masters (Amazon's Karnataka GSTIN is also on a
+  // DEBTOR ledger "Amazon Seller Services Pvt Ltd (Karnataka)"; the fee bills are booked against "Amazon Expenses (Creditors)").
+  const viaGstin = g.length === 15 ? bills.filter((v) => v.partyGstin?.toUpperCase() === g && v.party) : [];
+  const votes = new Map<string, number>();
+  for (const v of viaGstin) votes.set(v.party, (votes.get(v.party) ?? 0) + 1);
+  const voted = [...votes.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
+  const found = voted ? null : findParty(masters, b.supplier, b.supplierGstin ?? undefined);
+  const party = voted ? { name: voted, how: 'gstin' as const } : found;
+  const mine = bills.filter((v) => (party && (v.party === party.name || v.lines.some((l) => l.ledger === party.name))) || (g.length === 15 && v.partyGstin?.toUpperCase() === g));
+  // Same kind of bill first: the same bill-number series (Amazon ADS-… ads bills vs KA-/HR- fee bills) and the same family.
+  const credit = !!b.credit;
+  const fam = (v: TallyVoucher) => (debitNoteType(v.type) ? credit : !credit);
+  const series = billSeries(b.billNo);
+  const sameSeries = series ? mine.filter((v) => fam(v) && billSeries(v.reference) === series) : [];
+  const basis: 'series' | 'party' = sameSeries.length ? 'series' : 'party';
+  const pool = sameSeries.length ? sameSeries : mine.filter(fam).length ? mine.filter(fam) : mine;
+  const count = (vs: TallyVoucher[]) => {
+    const exp = new Map<string, number>();
+    const tds = new Map<string, number>();
+    let withTds = 0;
+    for (const v of vs) {
+      let had = false;
+      for (const l of v.lines) {
+        const m = byName.get(l.ledger);
+        if (l.ledger === party?.name || l.ledger === v.party) continue;
+        if (/\btds\b/i.test(l.ledger) && /payable/i.test(l.ledger) ? true : /\btds\b/i.test(l.ledger) && (credit ? l.amount > 0 : l.amount < 0)) {
+          tds.set(l.ledger, (tds.get(l.ledger) ?? 0) + 1); had = true; continue;
+        }
+        const drSide = credit ? l.amount < 0 : l.amount > 0;
+        if (drSide && !isTaxLedger(l.ledger, m) && !isMoneyLedger(m)) exp.set(l.ledger, (exp.get(l.ledger) ?? 0) + 1);
+      }
+      if (had) withTds++;
     }
-  }
-  const top = (m: Map<string, number>) => [...m.entries()].sort((a, c) => c[1] - a[1])[0];
-  const e = top(exp), t = top(tds);
+    return { exp, tds, withTds };
+  };
+  const c = count(pool);
+  const all = pool === mine ? c : count(mine);
+  const top = (m: Map<string, number>) => [...m.entries()].sort((x, y) => y[1] - x[1])[0];
+  const e = top(c.exp), t = top(c.tds) ?? top(all.tds);
   const types = new Map<string, number>(), ctypes = new Map<string, number>();
-  for (const v of mine) { const m = /debit note|credit note/i.test(v.type) ? ctypes : types; m.set(v.type, (m.get(v.type) ?? 0) + 1); }
+  for (const v of mine) { const m = debitNoteType(v.type) ? ctypes : purchaseType(v.type) ? types : null; m?.set(v.type, (m.get(v.type) ?? 0) + 1); }
   const vt = top(types), ct = top(ctypes);
+  // Fee ledgers: this kind first, then the party's other ledgers, then the other ledgers of the same groups (count 0), so a fee the
+  // party never had before ("Removal Fee") still finds "Removal Fee- Amazon" in the same group.
+  const ranked = new Map<string, number>();
+  for (const [l, n] of [...c.exp.entries()].sort((x, y) => y[1] - x[1])) ranked.set(l, n + 1000);
+  for (const [l, n] of [...all.exp.entries()].sort((x, y) => y[1] - x[1])) if (!ranked.has(l)) ranked.set(l, n);
+  const groups = new Set([...ranked.keys()].map((l) => byName.get(l)?.group).filter((x): x is string => !!x));
+  for (const l of masters?.ledgers ?? []) if (groups.has(l.group) && !ranked.has(l.name) && !isTaxLedger(l.name, l)) ranked.set(l.name, 0);
   const no = b.billNo.trim().toUpperCase();
   const hit = no ? mine.find((v) => v.reference?.trim().toUpperCase() === no) : undefined;
   return {
@@ -187,7 +239,9 @@ export function learnForBill(b: Pick<ReadBill, 'supplier' | 'supplierGstin' | 'b
     ...(hit ? { booked: `${hit.type} ${hit.number || ''} on ${hit.date}`.replace(/\s+/g, ' ').trim() } : {}),
     ...(vt ? { voucherType: vt[0] } : {}),
     ...(ct ? { creditType: ct[0] } : {}),
-    ...(exp.size > 1 ? { expenseLedgers: [...exp.entries()].sort((a, c) => c[1] - a[1]).slice(0, 20).map(([ledger, count]) => ({ ledger, count })) } : {}),
+    ...(ranked.size > 1 ? { expenseLedgers: [...ranked.entries()].slice(0, 40).map(([ledger, n]) => ({ ledger, count: n >= 1000 ? n - 1000 : n })) } : {}),
+    ...(pool.length ? { tdsSeen: { with: c.withTds, of: pool.length } } : {}),
+    basis,
     pastVouchers: mine.length,
   };
 }
