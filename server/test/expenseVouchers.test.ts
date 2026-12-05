@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  balanced, buildVoucher, buildVouchers, detectTax, headById, HOME_GSTIN, ledgerMoves, sampleBills, type Bill,
+  balanced, buildVoucher, buildVouchers, detectTax, headById, HOME_GSTIN, ledgerMoves, sampleBills, splitItems, type Bill,
 } from '../../client/src/data/expenseVouchers/model.ts';
 import { checkGuide, exportable, tallyXml } from '../../client/src/data/expenseVouchers/exports.ts';
 
@@ -342,4 +342,23 @@ test('Day Book 31 Oct 2026: Easebuzz and Snapmint bills carry 194H 2 %, Google a
   assert.deepEqual(headById('snapmint').tds, { section: '194H', rate: 0.02 });
   assert.deepEqual(headById('google').tds, { section: '194C', rate: 0.02 });
   assert.deepEqual(headById('meta').tds, { section: '194C', rate: 0.02 });
+});
+
+test('Tally exports 5 Dec 2026: Flipkart fee bills on "Flipkart Seller Account" with no TDS, Blinkit no TDS, Shopflo 194J 2 %', () => {
+  assert.equal(headById('flipkart').partyLedger, 'Flipkart Seller Account');
+  assert.equal(headById('flipkart').tds, undefined);
+  assert.equal(headById('blinkit').tds, undefined);
+  assert.deepEqual(headById('shopflo').tds, { section: '194J', rate: 0.02 });
+});
+
+test('Flipkart fee lines: an ad services line goes to the ad ledger (Tally export 5 Dec 2026)', () => {
+  const b = bill({ headId: 'flipkart', supplier: 'Flipkart Internet Private Limited', taxable: 1459.92, igst: 262.79, total: 1722.71,
+    items: [{ description: 'Fixed Fee', amount: 124 }, { description: 'Commission Fee', amount: 331.92 }, { description: 'Ad Services Fee', amount: 1004 }],
+    learned: { partyLedger: 'Flipkart Seller Account', partyHow: 'gstin', pastVouchers: 8, expenseLedgers: [
+      { ledger: 'Flipkart -Commision Fees', count: 8 }, { ledger: 'Fixed Fees-Flipkart', count: 8 }, { ledger: 'Flipkart Ad Services Fee', count: 6 }] } as never });
+  const rows = splitItems(b, 'Flipkart -Commision Fees');
+  const by = Object.fromEntries(rows.map((r) => [r.ledger, r.amount]));
+  assert.equal(by['Flipkart Ad Services Fee'], 1004);
+  assert.equal(by['Fixed Fees-Flipkart'], 124);
+  assert.equal(by['Flipkart -Commision Fees'], 331.92);
 });

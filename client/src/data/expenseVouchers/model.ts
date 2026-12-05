@@ -49,8 +49,8 @@ export interface Head {
 // They are only a first guess: a name is matched to the Tally masters (`resolveLedger`), and the party's own past vouchers win.
 export const HEADS: Head[] = [
   { id: 'amazon', tdsRecover: 'TDS (Amazon)', label: 'Amazon', files: 'Fee and Ads invoices', partyLedger: 'Amazon Expenses (Creditors)', expenseLedger: 'Amazon Fees (Generic)', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
-  { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller A/c', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
-  { id: 'blinkit', label: 'Blinkit', files: 'Ads and service tax invoices (PDF). Payout Excel files are not bills', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Advertising', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller Account', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', confirmed: true },
+  { id: 'blinkit', label: 'Blinkit', files: 'Ads and service tax invoices (PDF). Payout Excel files are not bills', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Advertising', settle: 'creditor', confirmed: true },
   { id: 'meta', label: 'Meta ads', files: 'Monthly ad invoices', partyLedger: 'Facebook India Online Services Private Limited', expenseLedger: 'Meta Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, oneLedger: true, confirmed: true },
   { id: 'google', label: 'Google ads', files: 'Monthly ad invoices', partyLedger: 'Google India Pvt Ltd', expenseLedger: 'Google Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, oneLedger: true, confirmed: true },
   { id: 'snapmint', label: 'Snapmint', files: 'Commission invoice', partyLedger: 'Snapmint Collection', expenseLedger: 'BNPL Processing Fee - Snapmint', settle: 'collection', tds: { section: '194H', rate: 0.02 }, confirmed: true },
@@ -333,7 +333,9 @@ export function ledgersToCreate(vs: Voucher[]): { ledger: string; kind: Line['ki
 }
 
 const STOPW = new Set(['fee', 'fees', 'charge', 'charges', 'amazon', 'shiprocket', 'flipkart', 'service', 'services', 'the', 'and', 'for', 'with', 'india', 'pvt', 'ltd', 'fba']);
-const wordsOf = (s: string) => new Set((s.toLowerCase().replace(/charge\s*back/g, 'chargeback').match(/[a-z]{3,}/g) ?? []).filter((w) => !STOPW.has(w)));
+// "Ad", "Ads", "Advertising" and "Marketing" are one idea ("Flipkart Ad Services Fee" had no word left after the stop words).
+const wordsOf = (s: string) => new Set((s.toLowerCase().replace(/charge\s*back/g, 'chargeback').replace(/\b(ads?|advert\w*|marketing)\b/g, 'advert')
+  .match(/[a-z]{3,}/g) ?? []).filter((w) => !STOPW.has(w)));
 /** Two words are the same when equal, or when they share their first 7 letters (Tally's "Processig" = "Processing"). */
 const sameWord = (a: string, b: string) => a === b || (a.length >= 7 && b.length >= 7 && a.slice(0, 7) === b.slice(0, 7));
 /** Fee lines → expense ledgers (summed per ledger). No usable lines = one line on the main ledger. */
@@ -348,8 +350,9 @@ export function splitItems(b: Bill, main: string, known?: Set<string>): { ledger
   const out = new Map<string, { ledger: string; amount: number; unmatched: string[] }>();
   for (const it of items) {
     const w = [...wordsOf(it.description)];
-    let best = '', score = 0;
-    for (const l of pool) {
+    const exact = pool.find((l) => l.toLowerCase().trim() === it.description.toLowerCase().trim());
+    let best = exact ?? '', score = exact ? 99 : 0;
+    for (const l of exact ? [] : pool) {
       const lw = [...wordsOf(l)];
       const s = w.filter((x) => lw.some((y) => sameWord(x, y))).length;
       if (s > score) { best = l; score = s; } // ties keep the earlier (more used) ledger
