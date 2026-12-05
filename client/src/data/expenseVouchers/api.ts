@@ -6,7 +6,7 @@ import type { Bill, TaxLedgers } from './model';
 export interface UpFile { name: string; size: number; headId: string; state: 'read' | 'waiting' | 'reading' | 'failed'; error?: string; fileId?: string; at?: string;
   /** When reading started (ISO), and when the file was added. */ startedAt?: string; addedAt?: string }
 export interface ExportRef { id: string; at: string; by?: string; vouchers: number; total: number; ids: string[] }
-export interface Context { configured: boolean; periods: string[]; tax: TaxLedgers; ledgers: string[]; voucherTypes?: string[] }
+export interface Context { configured: boolean; periods: string[]; tax: TaxLedgers; ledgers: string[]; voucherTypes?: string[]; billWise?: string[] }
 export interface MonthDoc { month: string; savedAt: string; savedBy?: string; files: UpFile[]; bills: Bill[]; accepted: string[]; skipped: string[]; exports: ExportRef[] }
 
 const BASE = '/api/expense-vouchers';

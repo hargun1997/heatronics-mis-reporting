@@ -305,3 +305,17 @@ test('no invoice number = not booked; typing the number brings the voucher back'
   assert.match(v.issues[0], /No invoice number/);
   assert.notEqual(buildVoucher(bill({ id: 'n1', billNo: 'INV-9' })).status, 'skip');
 });
+
+test("XML layout = Tally's own export of a booked bill: Invoice Voucher View, LEDGERENTRIES, party state, place of supply, no bill allocation on a ledger without bill-wise", async () => {
+  const { tallyXml } = await import('../../client/src/data/expenseVouchers/exports.ts');
+  const b = bill({ id: 'L1', supplierGstin: '09AACCF3970N1ZY', igst: 0, cgst: 90, sgst: 90, billNo: 'UP-1' });
+  const off = { ...buildVoucher(b, { ctx: { billWise: new Set<string>() } } as never), status: 'ready' as const };
+  const x = tallyXml([off]);
+  for (const t of ['OBJVIEW="Invoice Voucher View"', '<PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW>', '<VCHENTRYMODE>Accounting Invoice</VCHENTRYMODE>', '<ISINVOICE>Yes</ISINVOICE>',
+    '<STATENAME>Uttar Pradesh</STATENAME>', '<PLACEOFSUPPLY>Uttar Pradesh</PLACEOFSUPPLY>', '<GSTREGISTRATIONTYPE>Regular</GSTREGISTRATIONTYPE>', '<VCHSTATUSTAXUNIT>Uttar Pradesh Registration</VCHSTATUSTAXUNIT>', '<LEDGERENTRIES.LIST>'])
+    assert.ok(x.includes(t), t);
+  assert.ok(!x.includes('ALLLEDGERENTRIES'));
+  assert.ok(!x.includes('BILLALLOCATIONS'), 'no bill-wise on the party ledger = no allocation');
+  const on = { ...buildVoucher(b), status: 'ready' as const };
+  assert.ok(tallyXml([on]).includes('<BILLTYPE>New Ref</BILLTYPE>'), 'bill-wise ledger (or no masters) keeps the New Ref');
+});

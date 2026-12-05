@@ -44,19 +44,30 @@ export function voucherXml(v: Voucher): string {
     const dr = l.side === 'Dr';
     // A credit note settles the bill it reverses (Agst Ref) when the reader found it; else it is its own New Ref.
     const agst = isCredit(v.bill) && v.bill.againstBill;
-    const bill = l.kind === 'party'
+    const bill = l.kind === 'party' && v.billWise !== false
       ? `<BILLALLOCATIONS.LIST><NAME>${esc(agst || v.bill.billNo)}</NAME><BILLTYPE>${agst ? 'Agst Ref' : 'New Ref'}</BILLTYPE><AMOUNT>${amt(dr ? -l.amount : l.amount)}</AMOUNT></BILLALLOCATIONS.LIST>`
       : '';
-    return `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${esc(l.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${dr ? 'Yes' : 'No'}</ISDEEMEDPOSITIVE>`
-      + `<ISPARTYLEDGER>${l.kind === 'party' ? 'Yes' : 'No'}</ISPARTYLEDGER><AMOUNT>${amt(dr ? -l.amount : l.amount)}</AMOUNT>${bill}</ALLLEDGERENTRIES.LIST>`;
+    return `<LEDGERENTRIES.LIST><LEDGERNAME>${esc(l.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${dr ? 'Yes' : 'No'}</ISDEEMEDPOSITIVE>`
+      + `<ISPARTYLEDGER>${l.kind === 'party' ? 'Yes' : 'No'}</ISPARTYLEDGER><AMOUNT>${amt(dr ? -l.amount : l.amount)}</AMOUNT>${bill}</LEDGERENTRIES.LIST>`;
   }).join('');
-  return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${esc(v.voucherType)}" ACTION="Create" OBJVIEW="Accounting Voucher View">`
-    + `<DATE>${ymd(v.bill.date)}</DATE><EFFECTIVEDATE>${ymd(v.bill.date)}</EFFECTIVEDATE><VOUCHERTYPENAME>${esc(v.voucherType)}</VOUCHERTYPENAME>`
-    + `<REFERENCE>${esc(v.bill.billNo)}</REFERENCE><REFERENCEDATE>${ymd(v.bill.date)}</REFERENCEDATE>`
-    + `<PARTYLEDGERNAME>${esc(party?.ledger ?? '')}</PARTYLEDGERNAME>`
-    + registrationXml(v.bill.billedToGstin)
+  // Same layout as Tally's own export of a booked expense bill (Up series Amazon bill, 5 Dec 2026): Invoice Voucher View,
+  // LEDGERENTRIES.LIST, party state + place of supply (= our registration's state), our registration and GSTIN.
+  const ours = v.bill.billedToGstin && isOwnGstin(v.bill.billedToGstin) ? v.bill.billedToGstin : HOME_GSTIN;
+  const ourState = STATE_BY_CODE[ours.slice(0, 2)] ?? '';
+  const supState = v.bill.supplierGstin && /^\d{2}/.test(v.bill.supplierGstin) ? STATE_BY_CODE[v.bill.supplierGstin.slice(0, 2)] ?? '' : '';
+  const partyName = esc(party?.ledger ?? '');
+  return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${esc(v.voucherType)}" ACTION="Create" OBJVIEW="Invoice Voucher View">`
+    + `<DATE>${ymd(v.bill.date)}</DATE><REFERENCEDATE>${ymd(v.bill.date)}</REFERENCEDATE>`
+    + (v.bill.supplierGstin && supState ? `<GSTREGISTRATIONTYPE>Regular</GSTREGISTRATIONTYPE>` : '')
+    + (supState ? `<STATENAME>${esc(supState)}</STATENAME>` : '') + `<COUNTRYOFRESIDENCE>India</COUNTRYOFRESIDENCE>`
     + (v.bill.supplierGstin ? `<PARTYGSTIN>${esc(v.bill.supplierGstin)}</PARTYGSTIN>` : '')
-    + `<NARRATION>${esc(v.narration)}</NARRATION><PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>${rows}</VOUCHER></TALLYMESSAGE>`;
+    + (ourState ? `<PLACEOFSUPPLY>${esc(ourState)}</PLACEOFSUPPLY>` : '')
+    + `<VOUCHERTYPENAME>${esc(v.voucherType)}</VOUCHERTYPENAME><PARTYNAME>${partyName}</PARTYNAME>`
+    + registrationXml(v.bill.billedToGstin)
+    + `<PARTYLEDGERNAME>${partyName}</PARTYLEDGERNAME><REFERENCE>${esc(v.bill.billNo)}</REFERENCE>`
+    + `<CONSIGNEEGSTIN>${ours}</CONSIGNEEGSTIN>${ourState ? `<CONSIGNEESTATENAME>${esc(ourState)}</CONSIGNEESTATENAME><VCHSTATUSTAXUNIT>${esc(ourState)} Registration</VCHSTATUSTAXUNIT>` : ''}`
+    + `<NARRATION>${esc(v.narration)}</NARRATION><PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW><VCHENTRYMODE>Accounting Invoice</VCHENTRYMODE>`
+    + `<EFFECTIVEDATE>${ymd(v.bill.date)}</EFFECTIVEDATE><ISINVOICE>Yes</ISINVOICE>${rows}</VOUCHER></TALLYMESSAGE>`;
 }
 
 export function tallyXml(vs: Voucher[], company = TALLY_COMPANY): string {
