@@ -413,10 +413,15 @@ export interface Payroll {
   totals: Record<EmpType, { people: number; gross: number; pf: number; esi: number; advance: number; net: number }>;
   issues: number;
 }
-export function buildPayroll(emps: Employee[], att: MonthAttendance | null, advances: Advance[], month: string, adjust: Record<string, PayAdjust> = {}, rules: PayRules = DEFAULT_RULES): Payroll {
+/** Last month's cash rounding (+ still owed, − paid too much): added to this month's arrear / other deduction. */
+function withCarry(adj: PayAdjust | undefined, c: number | undefined): PayAdjust {
+  if (!c) return adj ?? {};
+  return { ...adj, arrear: (adj?.arrear ?? 0) + Math.max(0, c), otherDed: (adj?.otherDed ?? 0) + Math.max(0, -c) };
+}
+export function buildPayroll(emps: Employee[], att: MonthAttendance | null, advances: Advance[], month: string, adjust: Record<string, PayAdjust> = {}, rules: PayRules = DEFAULT_RULES, carry: Record<string, number> = {}): Payroll {
   const rows = emps.filter((e) => onRollFor(e, month))
     .sort((a, b) => a.code.localeCompare(b.code))
-    .map((e) => payRow(e, month, summarise(att?.marks[e.id], att?.minutes[e.id]), e.type === 'contractor' ? 0 : advanceDeduction(advances, e.id, month), adjust[e.id], rules));
+    .map((e) => payRow(e, month, summarise(att?.marks[e.id], att?.minutes[e.id]), e.type === 'contractor' ? 0 : advanceDeduction(advances, e.id, month), withCarry(adjust[e.id], carry[e.id]), rules));
   const byType: Payroll['byType'] = { onroll: [], offroll: [], contractor: [] };
   for (const r of rows) byType[r.type].push(r);
   const tot = (rs: PayRow[]) => ({ people: rs.length, gross: rs.reduce((s, r) => s + r.gross, 0), pf: rs.reduce((s, r) => s + r.pf, 0), esi: rs.reduce((s, r) => s + r.esi, 0), advance: rs.reduce((s, r) => s + r.advance, 0), net: rs.reduce((s, r) => s + r.net, 0) });

@@ -4,6 +4,7 @@
 // probation rule everywhere (from the employee record), no caste or religion questions, the company name on every page.
 // Statutory forms (PF Form 11, PF Form 2, ESIC Form 1, Gratuity Form F) are government formats: print them blank from the kit;
 // the "PF and ESI details" sheet gives Jitin & Co. every field they need.
+import type { CashPlan } from './cash';
 import {
   addDays, CODE_LABEL, docLabel, grossRate, NO_DUES, requiredDocs, rupeesInWords, serviceYears, DEFAULT_RULES,
   type Employee, type Fnf, type PayRules,
@@ -411,4 +412,17 @@ export function payslipHtml(e: Employee, r: import('./model').PayRow, month: str
 <p><b>Net pay: ${inr(r.net)}</b> (Rupees ${esc(rupeesInWords(r.net))} only)</p><p class="note">Codes used for attendance: ${Object.entries(CODE_LABEL).map(([k, v]) => `${k} = ${v}`).join(', ')}.</p>
 <p class="note">This is a computer-made payslip. It needs no signature.</p>`;
   return doc(`Payslip ${month} · ${e.name}`, [page('en', body)]);
+}
+
+/** Off-roll cash pay sheet: one row a person (net, paid in cash, notes, signature / thumb), the withdrawal and the note count. */
+export function cashSheetHtml(plan: CashPlan, monthLabel: string, o: LetterOpts & { withdrawnOn: string; bank: string }): string {
+  const notesText = (n: Record<number, number>) => Object.entries(n).sort((a, b) => +b[0] - +a[0]).map(([d, k]) => `${k} × ₹${d}`).join(', ');
+  const rows = plan.rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td class="num">${inr(r.net)}</td><td class="num"><b>${inr(r.pay)}</b></td><td style="font-size:8.5pt">${esc(notesText(r.notes))}</td><td style="width:28mm"></td></tr>`).join('');
+  const body = `${metaLine(o, 'en')}<h1>OFF-ROLL WAGES PAID IN CASH: ${esc(monthLabel.toUpperCase())}</h1>
+<p>Cash withdrawn from ${esc(o.bank || 'ICICI Bank')} on ${dateWords(o.withdrawnOn)}: <b>${inr(plan.total)}</b> (Rupees ${esc(rupeesInWords(plan.total))} only) for ${plan.people} people.</p>
+<p class="note">Notes to take from the bank: ${esc(notesText(plan.notes))}. Pay is rounded to ₹10; the difference (${inr(plan.carry)} in all) is added to or taken from next month's pay.</p>
+<table><tr><th>S.No.</th><th>EC</th><th>Name</th><th class="num">Net pay</th><th class="num">Paid</th><th>Notes</th><th>Signature / thumb</th></tr>${rows}
+<tr style="font-weight:600"><td></td><td></td><td>Total</td><td class="num">${inr(plan.net)}</td><td class="num">${inr(plan.total)}</td><td></td><td></td></tr></table>
+<div class="sign"><div><div class="line">Paid by (name and signature)</div></div><div><div class="line">Checked by ${esc(o.signatory)}</div></div></div>`;
+  return doc(`Cash pay sheet ${monthLabel}`, [page('en', body)]);
 }

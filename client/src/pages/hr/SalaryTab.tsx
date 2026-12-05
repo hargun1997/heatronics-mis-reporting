@@ -3,7 +3,7 @@
 // of the on-roll salary to Salary vouchers (Tally Journals + ICICI payment file).
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Download, FileUp, Lock, Printer, Unlock } from 'lucide-react';
+import { ArrowRight, Banknote, Download, FileUp, Lock, Printer, Unlock } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/overlays';
 import { DataTable } from '../../components/ui/DataTable';
@@ -20,6 +20,7 @@ import {
   type Employee, type EmpType, type MonthAttendance, type PayAdjust, type Payroll, type PayRow, type SheetCell,
 } from '../../data/hrms/model';
 import { payslipHtml } from '../../data/hrms/letters';
+import { CashPayModal } from './CashPayModal';
 import { sendToSalaryVouchers, type HrSettings, type PayMonth } from '../../data/hrms/api';
 
 const FIELD = 'min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm';
@@ -35,10 +36,14 @@ interface Props {
   onAdjust: (adjust: Record<string, PayAdjust>) => void;
   onLock: (locked: boolean) => void;
   onSent: (at: string, people: number) => void;
+  onPay: (p: PayMonth) => void;
+  onSettings: (s: HrSettings) => void;
+  carryIn: Record<string, number>;
 }
 
-export function SalaryTab({ month, label, employees, att, payroll, pay, settings, onAdjust, onLock, onSent }: Props) {
+export function SalaryTab({ month, label, employees, att, payroll, pay, settings, onAdjust, onLock, onSent, onPay, onSettings, carryIn }: Props) {
   const nav = useNavigate();
+  const [cashOpen, setCashOpen] = useState(false);
   const [type, setType] = useState<EmpType>('onroll');
   const [row, setRow] = useState<PayRow | null>(null);
   const [cmp, setCmp] = useState<{ file: string; diffs: { name: string; ours: number | null; jitin: number | null }[]; matched: number } | null>(null);
@@ -119,7 +124,7 @@ export function SalaryTab({ month, label, employees, att, payroll, pay, settings
       <input ref={fileRef} type="file" accept=".xls,.xlsx" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void compare(f); e.target.value = ''; }} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiTile label="On-roll net" value={inrShort(payroll.totals.onroll.net)} sub={`${payroll.totals.onroll.people} people · gross ${inrShort(payroll.totals.onroll.gross)}`} />
-        <KpiTile label="Off-roll net" value={inrShort(payroll.totals.offroll.net)} sub={`${payroll.totals.offroll.people} people · cash wage register`} />
+        <KpiTile label="Off-roll net" value={inrShort(payroll.totals.offroll.net)} sub={pay.cash ? `Paid in cash on ${pay.cash.paidOn}` : `${payroll.totals.offroll.people} people · paid in cash`} />
         <KpiTile label="Contractor wages" value={inrShort(payroll.totals.contractor.net)} sub={`${payroll.totals.contractor.people} people · check the contractor bill`} />
         <KpiTile label="To check" value={payroll.issues} sub={pay.locked ? `Locked ${pay.lockedAt ? new Date(pay.lockedAt).toLocaleDateString('en-IN') : ''}` : 'Not locked'} tone={payroll.issues ? 'warning' : 'default'} />
       </div>
@@ -127,6 +132,7 @@ export function SalaryTab({ month, label, employees, att, payroll, pay, settings
       <div className="flex flex-wrap items-center gap-2">
         <SegmentedControl aria-label="Type" value={type} onChange={(v: EmpType) => setType(v)} options={(['onroll', 'offroll', 'contractor'] as EmpType[]).map((x) => ({ id: x, label: `${TYPE_LABEL[x]} · ${payroll.totals[x].people}` }))} />
         <span className="flex-1" />
+        {payroll.totals.offroll.people ? <Button size="sm" icon={<Banknote size={14} />} onClick={() => setCashOpen(true)}>Pay in cash</Button> : null}
         <Button size="sm" icon={<Download size={14} />} onClick={() => void download()}>Salary sheet</Button>
         {type === 'offroll' && <Button size="sm" icon={<Download size={14} />} onClick={() => void register()}>Wage register</Button>}
         <Button size="sm" icon={<FileUp size={14} />} onClick={() => fileRef.current?.click()}>Check against Jitin sheet</Button>
@@ -163,7 +169,7 @@ export function SalaryTab({ month, label, employees, att, payroll, pay, settings
             <li className="flex gap-2"><StepNo n={2} />Select Check against Jitin sheet when his sheet comes. Fix each difference.</li>
             <li className="flex gap-2"><StepNo n={3} />Lock the month.</li>
             <li className="flex gap-2"><StepNo n={4} />On-roll: send to Salary vouchers. Approve the Journals and make the ICICI file there.</li>
-            <li className="flex gap-2"><StepNo n={5} />Off-roll: download the wage register. Get it signed when the cash is paid. Book one cash voucher to the off-roll wages ledger.</li>
+            <li className="flex gap-2"><StepNo n={5} />Off-roll: select Pay in cash. Withdraw the amount from ICICI, pay each person, get the sheet signed and import the XML.</li>
             <li className="flex gap-2"><StepNo n={6} />Contractor: check the contractor bill against this total.</li>
           </ol>
           <Button className="mt-3 w-full" variant="primary" icon={<ArrowRight size={16} />} disabled={!payroll.byType.onroll.length} onClick={() => void send()}>Send on-roll to Salary vouchers</Button>
@@ -205,6 +211,7 @@ export function SalaryTab({ month, label, employees, att, payroll, pay, settings
             ]} />
         ) : <p className="text-sm text-slate-800">Every net pay matches Jitin sheet.</p>)}
       </Modal>
+      {cashOpen ? <CashPayModal open onClose={() => setCashOpen(false)} month={month} label={label} payroll={payroll} pay={pay} settings={settings} carryIn={carryIn} onPay={onPay} onSettings={onSettings} /> : null}
     </div>
   );
 }
