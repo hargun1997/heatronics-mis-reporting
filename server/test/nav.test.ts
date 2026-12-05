@@ -62,16 +62,17 @@ test('"More" pages (tasks, old pages …) stay out of the sidebar but are in the
   assert.equal(searchPalette(idx, 'tds')[0]?.id, 'tds');
 });
 
-test('sidebar stays small: 4 sections, 14 pages; each tool sits with its job (no Tools section)', () => {
+test('sidebar stays small: 4 sections, 15 pages; each tool sits with its job (no Tools section)', () => {
+  // Employees (HRMS) added under Admin, founder 5 Dec 2026.
   // Simplification, 11 Nov 2026: Send report opens from Live MIS, People from Tasks; Round planner sits under Planning (founder).
   const s = sidebarSections();
   assert.equal(s.length, 4);
-  assert.ok(s.reduce((a, x) => a + x.pages.length, 0) <= 14);
+  assert.ok(s.reduce((a, x) => a + x.pages.length, 0) <= 15);
   assert.ok(!s.some((x) => x.id === 'tools'));
   assert.deepEqual(s.find((x) => x.id === 'reporting')?.pages.map((p) => p.id), ['today', 'live', 'insights']);
   assert.deepEqual(s.find((x) => x.id === 'accounts')?.pages.map((p) => p.id), ['tasks', 'booking', 'payments', 'tds', 'cash', 'tally', 'handbook'], 'Tasks = the one place for to-do + fix');
   assert.deepEqual(s.find((x) => x.id === 'planning')?.pages.map((p) => p.id), ['plan', 'rounds', 'floors']);
-  assert.deepEqual(s.find((x) => x.id === 'admin')?.pages.map((p) => p.id), ['sources']);
+  assert.deepEqual(s.find((x) => x.id === 'admin')?.pages.map((p) => p.id), ['hr', 'sources']);
 });
 
 test('every sidebar page names its owner, how often and what to do', async () => {

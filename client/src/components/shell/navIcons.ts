@@ -1,6 +1,6 @@
 import {
   Activity, Archive, BadgePercent, BookCheck, BookOpen, CalendarRange, CheckSquare, Database, Sunrise, Hourglass, FileUp, IndianRupee, Landmark, ListChecks, ReceiptIndianRupee,
-  ReceiptText, Send, ShieldAlert, Sparkles, TrendingUp, Users, Wrench, type LucideIcon,
+  ReceiptText, Send, ShieldAlert, Sparkles, TrendingUp, UserRound, Users, Wrench, type LucideIcon,
 } from 'lucide-react';
 import type { NavIconName } from '../../nav/config';
 
@@ -27,4 +27,5 @@ export const NAV_ICON: Record<NavIconName, LucideIcon> = {
   tds: ReceiptIndianRupee,
   refund: BadgePercent,
   old: Archive,
+  hr: UserRound,
 };

@@ -4,7 +4,7 @@
 
 export type NavIconName =
   | 'live' | 'upload' | 'issues' | 'ai' | 'send' | 'tasks' | 'booking' | 'book' | 'tools'
-  | 'today' | 'cash' | 'plan' | 'rounds' | 'floors' | 'payments' | 'sources' | 'rules' | 'people' | 'tally' | 'tds' | 'refund' | 'old';
+  | 'today' | 'cash' | 'plan' | 'rounds' | 'floors' | 'payments' | 'sources' | 'rules' | 'people' | 'tally' | 'tds' | 'refund' | 'old' | 'hr';
 
 export interface NavPage {
   id: string;
@@ -53,6 +53,7 @@ export const PAGE_OWNER: Record<string, PageOwner> = {
   floors: { role: 'Founder', person: 'Hargun', cadence: 'Weekly', job: 'Raise the price of each SKU that is below its floor.' },
   sources: { role: 'Accounts executive', cadence: 'Monthly', job: 'Pull or upload each report for last month by the 10th.' },
   send: { role: 'Founder', person: 'Hargun', cadence: 'Monthly', job: 'Send the MIS to investors after you lock the month.' },
+  hr: { role: 'HR / accounts', cadence: 'Daily', job: 'Mark attendance every day. Add a new person on the first day. Make the salary by the 5th.' },
   rounds: { role: 'Founder', person: 'Hargun', cadence: 'When needed', job: 'Set the size of a round. Read the dilution.' },
 };
 
@@ -98,6 +99,7 @@ export const NAV: NavSection[] = [
     id: 'admin',
     label: 'Admin',
     pages: [
+      { id: 'hr', label: 'Employees', href: '/hr', icon: 'hr', hint: 'People, attendance, salary, advances, joining and exit letters', words: 'hrms hr employees staff people attendance onboarding joining exit relieving experience offer appointment letter advance salary payslip off roll contractor samarth jitin pf esi' },
       { id: 'sources', label: 'Setup', href: '/reporting/mis/connectors', icon: 'sources', also: ['/reporting/mis/ingest'], hint: 'Connections and report uploads', words: 'connectors api amazon shopify meta google tally setup data sources upload month end close pull reports slots ingest' },
     ],
   },
