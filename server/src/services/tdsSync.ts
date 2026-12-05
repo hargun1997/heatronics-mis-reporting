@@ -55,7 +55,7 @@ export function runTdsSync(trigger: 'schedule' | 'button', opts: { budgetMs?: nu
     let error: string | null = null;
     try {
       const creds = await getEffectiveCredentials('tally', ['host', 'port', 'company']);
-      if (!String(creds.host ?? '').trim()) error = 'Tally is not connected. Add the host on Setup → Tally.';
+      if (!String(creds.host ?? '').trim()) error = 'The server could not read the Tally settings (host). It tries again in 15 minutes. If this stays, open Setup → Tally and check the host.';
       else if (months.length) {
         const r = await pullBooks(creds, { periods: months, budgetMs: opts.budgetMs ?? 240_000 });
         error = r.error;
