@@ -63,3 +63,13 @@ test('cash plan, carry into next month and Tally XML', () => {
   assert.equal(amounts.reduce((s, a) => s + a, 0), 0, 'every voucher balances');
   assert.ok(!/VOUCHERNUMBER|GUID/.test(xml));
 });
+
+test('off-roll paid in cash needs no bank account; on-roll does', () => {
+  const month = '2026-11';
+  const people = [emp('o1', 'Test Worker A', 'offroll', 12000), emp('n1', 'Test Staff', 'onroll', 20000)];
+  const marks: MonthAttendance['marks'] = {};
+  for (const e of people) marks[e.id] = blankMarks(month, []).map((c) => (c === 'WO' ? 'WO' : 'P'));
+  const p = buildPayroll(people, { month, marks, minutes: {} }, [], month);
+  assert.ok(!p.rows.find((r) => r.empId === 'o1')!.issues.includes('No bank account.'));
+  assert.ok(p.rows.find((r) => r.empId === 'n1')!.issues.includes('No bank account.'));
+});
