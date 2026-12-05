@@ -12,7 +12,7 @@ import { Router, type Request, type Response } from 'express';
 import { claudeCompleteText, isClaudeConfigured, stripJsonFence, type ClaudePart } from '../services/claudeClient.js';
 import { latestMonths, readMasters, readVouchers } from '../connectors/tally/bookStore.js';
 import { readJson, updateJson, writeJson } from '../ingest/objectStore.js';
-import { billWiseLedgers, learnForBill, ledgerNames, normaliseRead, READ_SYSTEM, taxLedgers, voucherTypes } from '../services/expenseVouchers.js';
+import { billWiseLedgers, learnForBill, ledgerNames, metaCreditMemo, normaliseRead, READ_SYSTEM, taxLedgers, voucherTypes } from '../services/expenseVouchers.js';
 
 const router = Router();
 const h = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) => {
@@ -74,7 +74,9 @@ router.post('/read', h(async (req, res) => {
   else return res.status(415).json({ error: 'Send a PDF or a photo (PNG, JPEG, WEBP).' });
 
   const hash = createHash('sha256').update(`${READ_CACHE_VERSION}|${headId}|${data}`).digest('hex').slice(0, 40);
-  const cached = await readJson<{ text: string } | null>(`expense-vouchers/read-cache/${hash}`, null).catch(() => null);
+  // A Meta credit memo is read from its text layer by rule (no Claude): page 1 only.
+  const memo = pdfTextLayer ? metaCreditMemo(pdfTextLayer) : null;
+  const cached = memo ? { text: JSON.stringify({ bills: [memo] }) } : await readJson<{ text: string } | null>(`expense-vouchers/read-cache/${hash}`, null).catch(() => null);
   const text = cached?.text ?? await claudeCompleteText({
     system: READ_SYSTEM,
     parts: [{ text: `File: ${name}. Head: ${headId}.` }, part, { text: 'Read every bill in this file. Return the JSON object only.' }],
@@ -88,7 +90,7 @@ router.post('/read', h(async (req, res) => {
   const idPrefix = `${headId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   // Keep the original: the bills can always be checked against it, months later.
   await writeJson(`expense-vouchers/files/${month}/${idPrefix}`, { name, mime, data, headId, at: new Date().toISOString(), by: who(req) });
-  if (!cached) await writeJson(`expense-vouchers/read-cache/${hash}`, { text, at: new Date().toISOString() }).catch(() => undefined);
+  if (!cached && !memo) await writeJson(`expense-vouchers/read-cache/${hash}`, { text, at: new Date().toISOString() }).catch(() => undefined);
   const bills = normaliseRead(raw, { headId, file: name, idPrefix });
   const { masters, vouchers } = await books();
   for (const b of bills) {

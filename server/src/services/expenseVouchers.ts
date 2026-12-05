@@ -74,7 +74,7 @@ items (the fee or charge lines before tax, as [{"description","amount"}], only w
 paidByCredit (true when the bill says it was paid in full by an advertising or promotional credit, e.g. Meta "Payment method: Advertising credit"),
 confidence (0 to 1: how sure you are of the amounts and the invoice number), notes (anything unclear: blurred digits, cut-off totals, totals that do not add up).
 Numbers as plain numbers (no ₹, no commas). Check taxable + taxes (+ round off) = total for each bill; if not, say so in notes and lower confidence.
-docType is "tax invoice", "credit note" or "debit note". A credit note, credit memo, fee adjustment or refund document is docType "credit note": give its amounts as POSITIVE numbers and put the original invoice number in originalInvoiceNo.
+docType is "tax invoice", "credit note" or "debit note". A Meta (Facebook) "Credit memo" file: read ONLY page 1 (the memo: its amount is "Refunded X INR"); the pages after it reprint the ORIGINAL tax invoice under the same memo ID: never return them as an item. A credit note, credit memo, fee adjustment or refund document is docType "credit note": give its amounts as POSITIVE numbers and put the original invoice number in originalInvoiceNo.
 The same document printed on more than one page (same invoice or memo number) is ONE item. A payment receipt that is not a tax invoice or credit note is not an item.
 Write notes only for a real problem. Leave notes out when the bill reads clearly.`;
 
@@ -126,6 +126,42 @@ export function normaliseRead(raw: unknown, input: { headId: string; file: strin
     first.notes = first.notes ? `${first.notes} ${pages}` : pages;
   }
   return kept;
+}
+
+const MONTHS: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
+const metaDay = (s: string | undefined) => {
+  const m = /(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})/.exec(s ?? '');
+  return m && MONTHS[m[2].toLowerCase()] ? `${m[3]}-${MONTHS[m[2].toLowerCase()]}-${m[1].padStart(2, '0')}` : undefined;
+};
+const inr = (s: string | undefined) => (s ? Number(s.replace(/,/g, '')) : NaN);
+
+/** A Meta (Facebook) credit memo, read from its PDF text layer without Claude (founder, 5 Dec 2026: Meta credit memos showed as
+ *  "ambiguous"). Page 1 is the credit memo (Credit memo ID, document date, original tax invoice ID and date, "Refunded X INR",
+ *  Subtotal, IGST). The pages after it reprint the ORIGINAL tax invoice under the same memo ID with the original's total: that invoice
+ *  was booked in its own month, so those pages are ignored. Null when the text is not a Meta credit memo. */
+export function metaCreditMemo(text: string): Record<string, unknown> | null {
+  const page1 = (text.split(/--- Page \d+ ---/).find((p) => p.trim()) ?? text);
+  if (!/Credit memo for/i.test(page1) || !/Credit memo ID/i.test(page1)) return null;
+  const id = /Credit memo ID[\s\S]{0,60}?([A-Z]{0,3}\d{3}-\d{6,})/i.exec(page1)?.[1];
+  const date = metaDay(/Document date[\s\S]{0,60}?(\d{1,2}\s+[A-Za-z]{3}[a-z]*\s+\d{4})/i.exec(page1)?.[1]);
+  const orig = /Original tax invoice ID[\s\S]{0,80}?([A-Z]{0,3}\d{3}-\d{6,})/i.exec(page1)?.[1];
+  const origDate = metaDay(/Original tax invoice date[\s\S]{0,80}?(\d{1,2}\s+[A-Za-z]{3}[a-z]*\s+\d{4})/i.exec(page1)?.[1]);
+  const refunded = inr(/Refunded[\s\S]{0,120}?([\d,]+\.\d{2})\s*INR/i.exec(page1)?.[1]);
+  if (!id || !date || !Number.isFinite(refunded)) return null;
+  let taxable = inr(/Subtotal:\s*([\d,]+\.?\d*)\s*INR/i.exec(page1)?.[1]);
+  let igst = inr(/IGST\s*\(\d+%\):\s*([\d,]+\.?\d*)\s*INR/i.exec(page1)?.[1]);
+  if (!Number.isFinite(taxable)) taxable = r2(refunded / 1.18);
+  if (!Number.isFinite(igst)) igst = r2(refunded - taxable);
+  const gstins = [...page1.matchAll(/GSTIN\s*:?\s*([0-9]{2}[A-Z0-9]{13})/g)].map((m) => m[1]);
+  const vendorGstin = gstins.find((g) => g.startsWith('06')) ?? gstins[0];
+  const buyerGstin = gstins.find((g) => g !== vendorGstin);
+  const ads = (n: string) => (/^[A-Z]/i.test(n) ? n.toUpperCase() : `ADS${n}`);
+  return {
+    docType: 'credit note', vendor: 'Facebook India Online Services Pvt. Ltd.', vendorGstin, buyerGstin,
+    invoiceNo: ads(id), invoiceDate: date, taxable, igst, cgst: 0, sgst: 0, total: refunded,
+    originalInvoiceNo: orig ? ads(orig) : undefined, confidence: 0.99, page: 1,
+    notes: `Meta credit memo against ${orig ? ads(orig) : 'an earlier invoice'}${origDate ? ` of ${origDate}` : ''}. The pages after page 1 reprint that invoice: not booked again.`,
+  };
 }
 
 export function toBill(f: InvoiceFacts, x: { headId: string; file: string; id: string; page?: number; confidence: number; foreign?: boolean }): ReadBill {
