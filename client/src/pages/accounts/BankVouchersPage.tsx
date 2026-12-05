@@ -4,6 +4,7 @@
 // Matching and suggestions are pure (data/bankVouchers/model.ts); the stored Tally Day Books give the bank lines, open party
 // bills and the ledgers used before for the same payee. Tally does not change until a person imports the XML.
 import { SendToTally } from '../../components/accounts/SendToTally';
+import { ExportHistory } from '../../components/accounts/ExportHistory';
 import { bankSendItems } from '../../data/tallySend/items';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -233,6 +234,7 @@ export function BankVouchersPage() {
       setChoices((cur) => { const x = { ...cur }; for (const id of keys) x[id] = { ...x[id], exportedIn: { id: ref.id, at: ref.at } }; return x; });
     } catch (e) { toast(`Sent to Tally, but the record was not kept: ${e instanceof Error ? e.message : 'save failed'}.`); }
   };
+  const loadXml = useCallback(async (id: string) => (await getExport(bank, id)).xml, [bank]);
   const pastDownload = async (r: ExportRef, what: 'xml' | 'guide', i: number) => {
     try {
       const x = await getExport(bank, r.id);
@@ -405,22 +407,9 @@ export function BankVouchersPage() {
                           </ul>
                           {n.todo + n.skip > 0 && <p className="mt-3 text-xs text-slate-600">Only approved vouchers go in the XML. Out of it: {n.todo} not approved, {n.skip} not booked.</p>}
                         </Panel>
-                        <Panel title="XML files downloaded" count={exportsDone.length}>
-                          {exportsDone.length ? (
-                            <ul className="divide-y divide-slate-200">
-                              {exportsDone.map((r, i) => (
-                                <li key={r.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                                  <span className="min-w-0"><span className="block font-medium text-slate-900">XML {i + 1} · {stamp(r.at)}</span>
-                                    <span className="text-xs text-slate-600">{plural(r.vouchers, 'voucher')} · {inrShort(r.total)}{r.by ? ` · ${r.by}` : ''}</span></span>
-                                  <span className="flex shrink-0 gap-1">
-                                    <Button size="sm" variant="text" onClick={() => void pastDownload(r, 'xml', i + 1)}>XML</Button>
-                                    <Button size="sm" variant="text" onClick={() => void pastDownload(r, 'guide', i + 1)}>Guide</Button>
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : <p className="text-sm text-slate-600">No XML downloaded for {bank} yet. Each download is kept here.</p>}
-                        </Panel>
+                        <ExportHistory tool="bank" rows={exportsDone.map((r) => ({ id: r.id, at: r.at, summary: `${plural(r.vouchers, 'voucher')} · ${inrShort(r.total)}${r.by ? ` · ${r.by}` : ''}` }))}
+                      empty={`No XML downloaded for ${bank} yet. Each download is kept here.`} load={loadXml}
+                      onDownload={(id, what, n) => { const r = exportsDone.find((x) => x.id === id); if (r) void pastDownload(r, what, n); }} />
                       </div>
                       <div className="space-y-4 lg:col-span-2">
                         <Panel title="Import and check">

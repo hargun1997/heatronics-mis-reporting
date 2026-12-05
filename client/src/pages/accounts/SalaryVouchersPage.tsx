@@ -3,6 +3,7 @@
 // 3. Download (Tally XML + check guide, every XML kept) · 4. Pay (bank payees + ICICI payee file + salary payment file, with Bulk payments). Employer PF / ESI and the Jitin / Saurabh JVs are a separate task.
 // Data: data/salaryVouchers/model.ts (pure), api.ts. Server: routes/salaryVouchers.ts.
 import { SendToTally } from '../../components/accounts/SendToTally';
+import { ExportHistory } from '../../components/accounts/ExportHistory';
 import { salarySendItems } from '../../data/tallySend/items';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -203,6 +204,7 @@ export function SalaryVouchersPage() {
     try { const x = await getSalaryFile(month, f.id); save(x.name, Uint8Array.from(atob(x.data), (c) => c.charCodeAt(0)), x.mime || 'application/octet-stream'); }
     catch (e) { toast(e instanceof Error ? e.message : 'The file did not download.'); }
   };
+  const loadXml = useCallback(async (id: string) => (await getSalaryExport(month, id)).xml, [month]);
   const pastDownload = async (r: ExportRef, what: 'xml' | 'guide', i: number) => {
     try {
       const x = await getSalaryExport(month, r.id);
@@ -396,17 +398,9 @@ export function SalaryVouchersPage() {
                         </div>}
                     <Button className="mt-3" size="sm" variant="text" disabled={!emps.length} onClick={() => void saveGuide(salaryGuide(v, label, rowsById), `Salary check guide ${label}.xlsx`)}>Guide only</Button>
                   </Panel>
-                  <Panel title="XML files downloaded" count={exportsDone.length}>
-                    {exportsDone.length ? <ul className="divide-y divide-slate-200">{exportsDone.map((r, i) => (
-                      <li key={r.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                        <span className="min-w-0"><span className="block font-medium text-slate-900">XML {i + 1} · {stamp(r.at)}</span>
-                          <span className="text-xs text-slate-600">{plural(r.employees, 'employee')} · gross {inrShort(r.gross)}{r.by ? ` · ${r.by}` : ''}</span></span>
-                        <span className="flex shrink-0 gap-1">
-                          <Button size="sm" variant="text" onClick={() => void pastDownload(r, 'xml', i + 1)}>XML</Button>
-                          <Button size="sm" variant="text" onClick={() => void pastDownload(r, 'guide', i + 1)}>Guide</Button>
-                        </span>
-                      </li>))}</ul> : <p className="text-sm text-slate-600">No XML downloaded for {label} yet.</p>}
-                  </Panel>
+                  <ExportHistory tool="salary" rows={exportsDone.map((r) => ({ id: r.id, at: r.at, summary: `${plural(r.employees, 'employee')} · gross ${inrShort(r.gross)}${r.by ? ` · ${r.by}` : ''}` }))}
+                      empty={`No XML downloaded for ${label} yet.`} load={loadXml}
+                      onDownload={(id, what, n) => { const r = exportsDone.find((x) => x.id === id); if (r) void pastDownload(r, what, n); }} />
                   <Panel title="Not in this voucher">
                     <ol className="space-y-2 text-sm text-slate-800">
                       <li className="flex gap-2"><StepNo n={1} />Employer PF and ESI share: book it on the task "Employer PF and ESI, and the Jitin and Saurabh JVs".</li>
