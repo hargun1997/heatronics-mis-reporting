@@ -27,6 +27,7 @@ import {
 import { EmployeeDrawer } from './EmployeeDrawer';
 import { AttendanceTab } from './AttendanceTab';
 import { SalaryTab } from './SalaryTab';
+import { carryFrom } from '../../data/hrms/cash';
 import { AdvancesTab } from './AdvancesTab';
 import { UploadPeopleModal } from './UploadPeopleModal';
 
@@ -46,6 +47,7 @@ export function EmployeesPage() {
   const [advances, setAdvances] = useState<Advance[]>([]);
   const [att, setAtt] = useState<MonthAttendance | null>(null);
   const [pay, setPay] = useState<PayMonth | null>(null);
+  const [prevCash, setPrevCash] = useState<{ month: string; carry: Record<string, number> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Employee | null>(null);
   const [addAdv, setAddAdv] = useState(false);
@@ -64,7 +66,10 @@ export function EmployeesPage() {
   }, []);
   useEffect(load, [load]);
   useEffect(() => {
-    Promise.all([loadAttendance(month), loadPayMonth(month)]).then(([a, p]) => {
+    const [y, m] = month.split('-').map(Number);
+    const prev = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+    Promise.all([loadAttendance(month), loadPayMonth(month), loadPayMonth(prev).catch(() => null)]).then(([a, p, pp]) => {
+      setPrevCash({ month, carry: carryFrom(pp?.cash) });
       const doc = { month, marks: a.marks ?? {}, minutes: a.minutes ?? {} };
       lastAtt.current = JSON.stringify([doc.marks, doc.minutes]);
       setAtt(doc); setPay({ ...p, month, adjust: p.adjust ?? {} });
@@ -82,8 +87,8 @@ export function EmployeesPage() {
   }, [att, month]);
 
   const rules: PayRules = useMemo(() => ({ ...DEFAULT_RULES, ...(settings.rules ?? {}) }), [settings]);
-  const ready = !!att && att.month === month && !!pay && pay.month === month;
-  const payroll = useMemo(() => buildPayroll(people ?? [], ready ? att : null, advances, month, ready ? pay?.adjust ?? {} : {}, rules), [people, att, advances, month, pay, rules, ready]);
+  const ready = !!att && att.month === month && !!pay && pay.month === month && prevCash?.month === month;
+  const payroll = useMemo(() => buildPayroll(people ?? [], ready ? att : null, advances, month, ready ? pay?.adjust ?? {} : {}, rules, ready ? prevCash?.carry ?? {} : {}), [people, att, advances, month, pay, rules, ready, prevCash]);
   const all = useMemo(() => people ?? [], [people]);
   const counts = useMemo(() => {
     const cur = all.filter((e) => e.status !== 'left');
@@ -194,7 +199,8 @@ export function EmployeesPage() {
 
               {tab === 'attendance' && (ready && att ? <AttendanceTab month={month} employees={all} att={att} holidays={settings.holidays} locked={!!pay?.locked} onChange={setAtt} /> : <Loading label="Opening attendance" />)}
               {tab === 'salary' && (ready && att && pay ? <SalaryTab month={month} label={monthWords(month)} employees={all} att={att} payroll={payroll} pay={pay} settings={settings}
-                onAdjust={setAdjust} onLock={setLock} onSent={(at, n) => setPay((p) => (p ? { ...p, sentToVouchers: { at, people: n } } : p))} /> : <Loading label="Working out the salary" />)}
+                onAdjust={setAdjust} onLock={setLock} onSent={(at, n) => setPay((p) => (p ? { ...p, sentToVouchers: { at, people: n } } : p))}
+                onPay={(p) => setPay({ ...p, month, adjust: p.adjust ?? {} })} onSettings={setSettings} carryIn={prevCash?.carry ?? {}} /> : <Loading label="Working out the salary" />)}
               {tab === 'advances' && <AdvancesTab month={month} employees={all} advances={advances} open={addAdv} onOpen={setAddAdv}
                 onSave={async (a) => { await saveAdvance(a); setAdvances((c) => (c.some((x) => x.id === a.id) ? c.map((x) => (x.id === a.id ? a : x)) : [...c, a])); }}
                 onDelete={async (id) => { await deleteAdvance(id); setAdvances((c) => c.filter((x) => x.id !== id)); }} />}

@@ -1,9 +1,10 @@
 // HRMS: calls to server/src/routes/hrms.ts.
 import type { Advance, Employee, MonthAttendance, PayAdjust, PayRules, DocRef, DocKind } from './model';
+import type { CashLedgers, CashPaid } from './cash';
 
-export interface HrSettings { holidays: string[]; signatory: string; signTitle: string; rules?: Partial<PayRules> }
+export interface HrSettings { holidays: string[]; signatory: string; signTitle: string; rules?: Partial<PayRules>; cash?: Partial<CashLedgers> }
 export const DEFAULT_HR_SETTINGS: HrSettings = { holidays: [], signatory: 'Hargun Singh Chawla', signTitle: 'Director' };
-export interface PayMonth { month: string; adjust: Record<string, PayAdjust>; locked: boolean; lockedAt?: string; lockedBy?: string; sentToVouchers?: { at: string; by?: string; people: number } }
+export interface PayMonth { month: string; adjust: Record<string, PayAdjust>; locked: boolean; lockedAt?: string; lockedBy?: string; sentToVouchers?: { at: string; by?: string; people: number }; cash?: CashPaid | null }
 export interface LogEntry { at: string; by?: string; what: string }
 
 const BASE = '/api/hrms';
@@ -36,6 +37,7 @@ export const deleteAdvance = (id: string) => call<{ ok: true }>(`${BASE}/advance
 export const loadPayMonth = (month: string) => call<PayMonth>(`${BASE}/pay/${month}`);
 export const savePayMonth = (month: string, b: { adjust?: Record<string, PayAdjust>; locked?: boolean }) => call<PayMonth>(`${BASE}/pay/${month}`, { method: 'PUT', body: JSON.stringify(b) });
 
+export const saveCashPaid = (month: string, cash: CashPaid | null) => call<PayMonth>(`${BASE}/pay/${month}/cash`, { method: 'PUT', body: JSON.stringify({ cash }) });
 export const uploadDoc = async (empId: string, kind: DocKind, file: File) =>
   call<DocRef>(`${BASE}/docs/${empId}`, { method: 'POST', body: JSON.stringify({ kind, name: file.name, mime: file.type, data: await toBase64(file) }) });
 export const getDoc = (empId: string, docId: string) => call<DocRef & { data: string }>(`${BASE}/docs/${empId}/${docId}`);

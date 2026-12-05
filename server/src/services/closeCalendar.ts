@@ -32,7 +32,7 @@ import type { WorkTask } from './workStore.js';
 // v5 (4 Dec 2026): the voucher tools sit on their tasks — 3rd expense invoices = Monthly expense vouchers, weekly + 4th bank tasks =
 // Bank vouchers, 5th salary = Salary vouchers (each task shows that month's work live); employer PF / ESI and the Jitin / Saurabh JVs
 // are their own 5th task, by hand.
-export const CALENDAR_VERSION = 5;
+export const CALENDAR_VERSION = 6;
 
 const H = (id: string) => `/handbook#${id}`;
 const BANKS = [
@@ -243,6 +243,24 @@ export const CALENDAR_TASKS: Partial<WorkTask>[] = [
     checklist: [
       { id: 'attendance', label: 'Attendance shared' },
       { id: 'salary', label: 'Salary voucher imported' },
+    ],
+  },
+  {
+    ...base,
+    id: 'cal-m05-offroll-cash',
+    title: '5th · Withdraw cash and pay off-roll wages',
+    area: 'Month-end close',
+    roleLabel: 'Accountant / HR',
+    cadence: 'monthly',
+    dueDay: 5,
+    arrears: true,
+    description: 'Open Employees, Salary, Off-roll. Select Pay off-roll in cash. Withdraw the amount it shows from ICICI. Pack each person by the note count. Get the cash pay sheet signed. Import the cash XML into Tally. Select Mark cash paid.',
+    links: [{ label: 'Employees · Salary', url: '/hr?tab=salary' }],
+    checklist: [
+      { id: 'withdraw', label: 'Cash withdrawn from ICICI' },
+      { id: 'signed', label: 'Cash pay sheet signed by each person' },
+      { id: 'xml', label: 'Cash XML imported into Tally' },
+      { id: 'marked', label: 'Mark cash paid selected on the page' },
     ],
   },
   {

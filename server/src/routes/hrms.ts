@@ -8,6 +8,7 @@
 //   GET/PUT /attendance/:month        marks + minutes for a month (store hrms/attendance-<YYYY-MM>)
 //   GET    /advances                  every advance; PUT /advances/:id add or change one; DELETE /advances/:id
 //   GET/PUT /pay/:month               hand adjustments (arrear, other deduction) + lock of a month's salary
+//   PUT    /pay/:month/cash           off-roll cash paid (rounding carries to next month)
 //   PUT    /settings                  holidays, letter signatory, pay rules
 //   POST   /docs/:empId               keep a document scan; GET /docs/:empId/:docId download; DELETE /docs/:empId/:docId
 //   POST   /to-salary-vouchers/:month put the on-roll salary into the Salary vouchers tool for that month
@@ -177,7 +178,7 @@ router.delete('/advances/:id', h(async (req, res) => {
 }));
 
 // ---------- Pay month (adjustments + lock) ----------
-interface PayDoc { month: string; adjust: Record<string, unknown>; locked: boolean; lockedAt?: string; lockedBy?: string; sentToVouchers?: { at: string; by?: string; people: number } }
+interface PayDoc { month: string; adjust: Record<string, unknown>; locked: boolean; lockedAt?: string; lockedBy?: string; sentToVouchers?: { at: string; by?: string; people: number }; cash?: Record<string, unknown> | null }
 router.get('/pay/:month', h(async (req, res) => {
   const month = String(req.params.month);
   if (!MONTH.test(month)) return res.status(400).json({ error: 'Month must be YYYY-MM.' });
@@ -201,6 +202,33 @@ router.put('/pay/:month', h(async (req, res) => {
   }).catch((e: Error & { status?: number }) => { if (e.status === 409) return null; throw e; });
   if (!doc) return res.status(409).json({ error: 'The month is locked. Unlock it first.' });
   if (typeof b.locked === 'boolean') await log(req, `${b.locked ? 'Locked' : 'Unlocked'} the salary of ${month}`);
+  res.json(doc);
+}));
+
+// Off-roll cash paid for a month (Salary → Pay off-roll in cash → Mark cash paid). Its per-person rounding carries to next month.
+// Body {cash: {withdrawnOn, paidOn, bank, total, rows: [{empId, net, pay, carry}]}} or {cash: null} to clear. Needs the month locked.
+router.put('/pay/:month/cash', h(async (req, res) => {
+  const month = String(req.params.month);
+  if (!MONTH.test(month)) return res.status(400).json({ error: 'Month must be YYYY-MM.' });
+  const b = ((req.body ?? {}) as { cash?: Record<string, unknown> | null }).cash;
+  const DAY = /^\d{4}-\d{2}-\d{2}$/;
+  let cash: Record<string, unknown> | null = null;
+  if (b) {
+    if (typeof b.withdrawnOn !== 'string' || !DAY.test(b.withdrawnOn) || typeof b.paidOn !== 'string' || !DAY.test(b.paidOn)) return res.status(400).json({ error: 'Write the withdrawal and pay dates.' });
+    const rows = Array.isArray(b.rows) ? b.rows.slice(0, 3000).map((r) => {
+      const x = (r ?? {}) as Record<string, unknown>;
+      return { empId: String(x.empId ?? ''), net: Math.round(Number(x.net) || 0), pay: Math.round(Number(x.pay) || 0), carry: Math.round(Number(x.carry) || 0) };
+    }).filter((r) => ID.test(r.empId) && Math.abs(r.carry) <= 10) : [];
+    if (!rows.length) return res.status(400).json({ error: 'No cash rows.' });
+    cash = { withdrawnOn: b.withdrawnOn, paidOn: b.paidOn, bank: String(b.bank ?? '').slice(0, 120), total: rows.reduce((s, r) => s + r.pay, 0), rows, at: new Date().toISOString(), by: who(req) };
+  }
+  let refused = '';
+  const doc = await updateJson<PayDoc>(`hrms/pay-${month}`, { month, adjust: {}, locked: false }, (cur) => {
+    if (cash && !cur.locked) { refused = 'Lock the salary of this month first.'; return cur; }
+    return { ...cur, month, cash };
+  });
+  if (refused) return res.status(409).json({ error: refused });
+  await log(req, cash ? `Cash paid for ${month}: ₹${cash.total as number}` : `Cleared the cash paid for ${month}`);
   res.json(doc);
 }));
 

@@ -1056,4 +1056,12 @@ People · Attendance · Salary · Advances. Pure model `client/src/data/hrms/mod
   Designation; the RATE block, not the earned block; EPF / ESI > 0 = PF / ESI on; new = Active, no DOJ / grade / department guessed) or the
   template (`templateSheet` + "How to fill"; new = Joining). Match by EC, else name; an update only fills given cells (never empties; documents,
   exit, status untouched); same EC twice in a file = second skipped. Preview New / Update / No change, then `POST /api/hrms/people/bulk`.
+- **Off-roll cash pay** (Salary tab → "Pay in cash", `pages/hr/CashPayModal.tsx`, pure `data/hrms/cash.ts`, test `server/test/hrmsCash.test.ts`;
+  founder 5 Dec 2026: "ask us to withdraw cash", ICICI): each off-roll net rounded to the nearest ₹10 (`roundTo10`, half up); total = "Withdraw
+  from ICICI" with the note count (`notesFor` per person and in all, ₹500 down to ₹10); the difference (`carry` = net − paid) goes into next
+  month's pay (`carryFrom` → `buildPayroll(..., carry)`: + = arrear, − = other deduction; the page reads the previous month's pay doc). Cash pay
+  sheet on the letterhead (`cashSheetHtml`, signature / thumb column); Tally XML `cashXml` = Contra (Dr cash, Cr ICICI) on the withdrawal day +
+  Payment (Dr off-roll wages, Cr cash) on the pay day; ledgers from the Tally masters (`pickCashLedgers`, choice kept in `settings.cash`).
+  "Mark cash paid" (`PUT /api/hrms/pay/:month/cash`, month must be locked; `{cash: null}` clears) stores `cash` on `hrms/pay-<month>`.
+  Calendar v6 task `cal-m05-offroll-cash` (5th, after the salary).
 - Routes `server/src/routes/hrms.ts` (login only, change log `hrms/log`). People data never in the repo, logs or the MCP.
