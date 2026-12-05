@@ -981,6 +981,10 @@ list and voucher cards show the voucher date. The head drawer lists each file's 
 (confirm, then type the bill number); refused for a voucher in an XML or sent to Tally. Not booked filter: tick boxes + Select all + "Remove selected"
 (`removeMany`: confirm with count and ₹, then type the count; vouchers in an XML / Tally are never removed). A file left with no bill after a remove also leaves the Upload step (`dropEmptyFiles`; original kept).
 
+**Flipkart lines (5 Dec 2026):** fee-line words collapse doubled letters (`wordsOf`: "Commission" = Tally's "Commision"), so the Commission
+line no longer falls on Fixed Fees; `Head.itemLedgers` (Flipkart: delivery / shipping / courier → "Flipkart Delivery Charges", to create in
+Tally) is checked first, also for a one-line bill (Flipkart India's Delivery Charges bill, 5 % GST, went to Commission). Calendar v10.
+
 ## Send to Tally (founder, 5 Dec 2026: "build this but keep it deactivated, I will activate it later")
 The ONLY path in the MIS that writes to Tally: `server/src/connectors/tally/send.ts` (own sender `postVoucher`; every other request still
 goes through the read-only `post()` guard). OFF by default: store `tally/write-switch {enabled}`, turned on / off only by an admin

@@ -34,7 +34,7 @@ import type { WorkTask } from './workStore.js';
 // are their own 5th task, by hand.
 // v7 (5 Dec 2026): the 3rd expense checklist says the TDS rule of each head exactly as the expense voucher tool books it (founder: tasks and
 // handbook in parity with the tool); TDS keeps the paise; BiteSpeed and IVR (invoice from Krishna) are heads of the tool.
-export const CALENDAR_VERSION = 9;
+export const CALENDAR_VERSION = 10;
 
 const H = (id: string) => `/handbook#${id}`;
 const BANKS = [
@@ -197,7 +197,7 @@ export const CALENDAR_TASKS: Partial<WorkTask>[] = [
       { id: 'bitespeed', label: 'Bitespeed (Actartly)', hint: 'Invoice + Billing Breakdown (list shows ₹0 for top-ups) · Dr Bitespeed Communication Charges · Cr Actartly Technology Pvt. Ltd. (Bite Speed) · IGST · TDS 194J 2 % on TDS Payable - 194J(Technical Services) · plan lines → Bitespeed Subscription', link: H('c27-bitespeed') },
       { id: 'ivr', label: 'IVR invoice', hint: 'Ask Krishna (CX) for the monthly IVR invoice · upload it on the IVR head of Monthly expense vouchers · party and ledger to confirm' },
       { id: 'blinkit', label: 'Blinkit (all states)', hint: 'Billing → Invoices, every state — fee invoices only (Transfer invoices = sales, already booked from Tranzact) · Purchase-Expense: Dr Commission / Storage Fee / Shipping Fee / Logistics / Returns - Blinkit (or Blinkit Advertising) + GST · Cr Blink Commerce Private Limited (<state>) · no TDS (as the books) · credit notes → Debit Note', link: H('c27-blinkit') },
-      { id: 'flipkart', label: 'Flipkart', hint: 'Report centre → Invoices → Commission Invoice + Transaction Details (ready ~8th — tick when booked) · Dr Flipkart -Commision Fees / Fixed Fees-Flipkart / Flipkart Ad Services Fee + GST · Cr Flipkart Seller Account · TDS 194C 2 % on the Ad Services line only (commission and fees: no TDS, 194-O)', link: H('c27-flipkart') },
+      { id: 'flipkart', label: 'Flipkart', hint: 'Report centre → Invoices → Commission Invoice + Transaction Details (ready ~8th — tick when booked) · Dr Flipkart -Commision Fees / Fixed Fees-Flipkart / Flipkart Ad Services Fee + GST, one line per fee · Flipkart India Delivery Charges bill (5 % GST) → Flipkart Delivery Charges · Cr Flipkart Seller Account · TDS 194C 2 % on the Ad Services line only (commission and fees: no TDS, 194-O)', link: H('c27-flipkart') },
       { id: 'digistex', label: 'Digistex', hint: 'Purchase-Expense · Dr Media Buying Agency - Google/FB + GST · Cr Digistex4u · deduct TDS', link: H('c27-digistex') },
       { id: 'gcloud', label: 'Google Cloud', hint: 'No ledger yet — to confirm (create “Google Cloud” under Operations Platform Subscriptions?)', link: H('c27-gcloud') },
     ],
