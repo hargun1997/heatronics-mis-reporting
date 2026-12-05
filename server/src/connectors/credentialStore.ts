@@ -178,9 +178,19 @@ interface Resolved {
 }
 
 let resolvedPromise: Promise<Resolved> | null = null;
+let resolvedAt = 0;
+let resolvedFailed = false;
+/** A save that fell back to the temp file: keep that store for this instance so the saved values stay readable. */
+let savedToFile = false;
+/** A failed Secret Manager probe is tried again after this long (5 Dec 2026: one failed probe when a new revision started kept every
+ *  connector "Not connected" on that instance until the next deploy: Tally read as having no host). A probe that worked is kept. */
+export const STORE_RETRY_MS = 60_000;
 
 function resolveStore(): Promise<Resolved> {
+  if (resolvedPromise && resolvedFailed && Date.now() - resolvedAt > STORE_RETRY_MS && !savedToFile) resolvedPromise = null;
   if (!resolvedPromise) {
+    resolvedAt = Date.now();
+    resolvedFailed = false;
     resolvedPromise = (async () => {
       const [project, serviceAccount] = await Promise.all([detectProject(), detectServiceAccount()]);
       if (project) {
@@ -191,6 +201,7 @@ function resolveStore(): Promise<Resolved> {
           await sm.get('__healthprobe__');
           return { backend: sm, name: 'secret-manager' as const, project, serviceAccount };
         } catch (err) {
+          resolvedFailed = true;
           return {
             backend: fileBackend,
             name: 'local-file' as const,
@@ -227,6 +238,7 @@ export async function saveCredentials(id: string, creds: Credentials): Promise<v
     // downgrade this session to the temp file so the save still succeeds, and
     // record why, so the UI can show the one grant that makes it durable.
     if (r.name === 'secret-manager') {
+      savedToFile = true;
       r.backend = fileBackend;
       r.name = 'local-file';
       r.secretManagerError = errMsg(err);
