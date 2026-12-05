@@ -40,13 +40,15 @@ export interface Head {
   rcmRate?: number;
   /** Every line of the bill goes on the ONE expense ledger (ad invoices: campaign lines are not fee kinds). */
   oneLedger?: boolean;
+  /** TDS the platform pays back: Dr this receivable, the party keeps the full bill (Amazon ADS bills: "TDS (Amazon)", Tally export 5 Dec 2026). */
+  tdsRecover?: string;
   confirmed: boolean;
 }
 
 // Ledgers and voucher type per head = the Accounts Handbook's booking rules (3rd "Book all expense invoices" checklist, handbook c27).
 // They are only a first guess: a name is matched to the Tally masters (`resolveLedger`), and the party's own past vouchers win.
 export const HEADS: Head[] = [
-  { id: 'amazon', label: 'Amazon', files: 'Fee and Ads invoices', partyLedger: 'Amazon Expenses (Creditors)', expenseLedger: 'Amazon Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'amazon', tdsRecover: 'TDS (Amazon)', label: 'Amazon', files: 'Fee and Ads invoices', partyLedger: 'Amazon Expenses (Creditors)', expenseLedger: 'Amazon Fees (Generic)', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller A/c', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'blinkit', label: 'Blinkit', files: 'Ads and service tax invoices (PDF). Payout Excel files are not bills', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Advertising', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'meta', label: 'Meta ads', files: 'Monthly ad invoices', partyLedger: 'Facebook India Online Services Private Limited', expenseLedger: 'Meta Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, oneLedger: true, confirmed: true },
@@ -314,6 +316,8 @@ export interface Voucher {
   toCreate: string[];
   /** The party ledger keeps bill-wise details: the XML carries a New Ref / Agst Ref (else none, as Tally's own export). */
   billWise?: boolean;
+  /** The TDS went to a receivable (platform pays it back): the party keeps the full bill. */
+  tdsRecovered?: boolean;
   narration: string;
 }
 
@@ -418,7 +422,9 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   };
   const branchState = b.billedToGstin && b.billedToGstin !== HOME_GSTIN && isOwnGstin(b.billedToGstin) ? (STATE_BY_CODE[b.billedToGstin.slice(0, 2)] ?? '').toUpperCase() : '';
   const bg = branchState ? t?.byState?.[branchState] : undefined;
-  const gIgst = bg?.igst ?? byRate('igst') ?? t?.igst, gCgst = bg?.cgst ?? byRate('cgst') ?? t?.cgst, gSgst = bg?.sgst ?? byRate('sgst') ?? t?.sgst;
+  // A bill billed to a branch GSTIN takes the same rate ledgers as home (Tally export of an HR bill: "CGST Input - 9%"); a branch ledger only when
+  // Tally has no rate ledger.
+  const gIgst = byRate('igst') ?? bg?.igst ?? t?.igst, gCgst = byRate('cgst') ?? bg?.cgst ?? t?.cgst, gSgst = byRate('sgst') ?? bg?.sgst ?? t?.sgst;
   // A bill whose supplier is not the head's party (a Shopify bill in the Shopflo folder) never takes the head's ledgers.
   const fits = supplierFitsHead(b.supplier, head) || !!b.learned?.partyLedger;
   const supplierWord = nameWords(b.supplier)[0];
@@ -451,19 +457,22 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
     add('Dr', 'cgst', 'gst', gCgst ?? t?.cgst ?? 'Input CGST', c);
     add('Dr', 'sgst', 'gst', gSgst ?? t?.sgst ?? 'Input SGST', sg);
   }
-  if (tax.kind === 'rcm-igst') {
+  // Domestic reverse charge (a GTA bill like Porter's): the books post no GST lines; the expense ledger is marked "reverse charge applicable"
+  // and Tally works out the tax (Tally export of a Porter bill, 5 Dec 2026). Import of services keeps its RCM lines.
+  const rcmLines = !(b.reverseCharge || head.rcm || head.rcmRate) || !!b.foreign;
+  if (tax.kind === 'rcm-igst' && rcmLines) {
     const x = r2(b.taxable * tax.rate);
     add('Dr', 'rcm-igst', 'rcm', t?.rcmIgst ?? 'Input IGST (RCM)', x);
     add('Cr', 'rcm-igst-pay', 'rcm', t?.rcmIgstPayable ?? 'RCM IGST Payable', x);
   }
-  if (tax.kind === 'rcm-cgst-sgst') {
+  if (tax.kind === 'rcm-cgst-sgst' && rcmLines) {
     const half = r2((b.taxable * tax.rate) / 2);
     add('Dr', 'rcm-cgst', 'rcm', t?.rcmCgst ?? 'Input CGST (RCM)', half);
     add('Dr', 'rcm-sgst', 'rcm', t?.rcmSgst ?? 'Input SGST (RCM)', half);
     add('Cr', 'rcm-cgst-pay', 'rcm', t?.rcmCgstPayable ?? 'RCM CGST Payable', half);
     add('Cr', 'rcm-sgst-pay', 'rcm', t?.rcmSgstPayable ?? 'RCM SGST Payable', half);
   }
-  // TDS as the books do it for this kind of bill: credit notes never (Meta and Amazon debit notes have none); a bill series the books
+  // TDS as the books do it for this kind of bill (rounded to the whole rupee, as every exported voucher shows): credit notes never (Meta and Amazon debit notes have none); a bill series the books
   // never deducted on (Amazon KA- / HR- fee bills) none; a series they deducted on (Amazon ADS- ads bills) the head's rule; a foreign
   // supplier or a bill paid by ad credit none.
   const seen = b.learned?.tdsSeen;
@@ -473,10 +482,15 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   const defaultTds = isCr || b.paidByCredit || b.foreign || isOidar(b.supplierGstin) || neverInBooks ? null
     : head.tds ?? (usualInBooks && learnedSection ? { section: learnedSection, rate: 0.02 } : null);
   const tdsRule = o.tds !== undefined ? o.tds : defaultTds;
-  const tds = tdsRule ? { ...tdsRule, amount: r2(b.taxable * tdsRule.rate) } : null;
+  // Whole rupee, as the books; a TDS the platform pays back (Amazon ADS) keeps its paise, cut down (₹2,91,406.27 × 2 % = ₹5,828.12 in the books).
+  const tdsAmount = (rate: number) => (head.tdsRecover ? Math.floor(b.taxable * rate * 100 + 1e-6) / 100 : Math.round(b.taxable * rate));
+  const tds = tdsRule ? { ...tdsRule, amount: tdsAmount(tdsRule.rate) } : null;
   if (tds) add('Cr', 'tds', 'tds', (o.tds === undefined ? b.learned?.tdsLedger : undefined) ?? t?.tds[tds.section] ?? `TDS Payable ${tds.section}`, tds.amount);
+  // Amazon ADS bills: Amazon pays the TDS back, so the books debit "TDS (Amazon)" and the party keeps the full bill.
+  const recover = tds && head.tdsRecover ? head.tdsRecover : undefined;
+  if (tds && recover) add('Dr', 'tds-recover', 'tds', recover, tds.amount);
   const forwardGst = tax.kind === 'igst' || tax.kind === 'cgst-sgst' ? printed : 0;
-  const party = r2(b.taxable + forwardGst + toCost - (tds?.amount ?? 0));
+  const party = r2(b.taxable + forwardGst + toCost - (tds && !recover ? tds.amount : 0));
   if ((tax.kind === 'igst' || tax.kind === 'cgst-sgst') && printed === 0) issues.push('The bill shows no GST, but the voucher takes input GST. Check the tax type.');
   // Fees taken from a payout settle against the head's collection ledger. Other bills go to the supplier's own ledger.
   const partyLedger = !fits ? b.supplier
@@ -527,6 +541,7 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
     status,
     issues,
     toCreate,
+    tdsRecovered: !!recover,
     billWise: !opts.ctx?.billWise || opts.ctx.billWise.has(lines.find((l) => l.kind === 'party')?.ledger ?? ''),
     narration: o.narration?.trim() || (credit
       ? `${b.supplier} credit note ${b.billNo} dated ${b.date}${b.againstBill ? ` against bill ${b.againstBill}` : ''}. Read from ${b.file}.`

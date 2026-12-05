@@ -911,6 +911,14 @@ state from its GSTIN), PLACEOFSUPPLY + CONSIGNEESTATENAME + VCHSTATUSTAXUNIT (ou
 CONSIGNEEGSTIN, GSTREGISTRATION / CMPGSTIN / CMPGSTSTATE (confirmed by the export). Bill allocation only when the party ledger keeps bill-wise
 details (`/context` `billWise`, `Ctx.billWise`, `Voucher.billWise`; "Amazon Expenses (Creditors)" has none). Lines, signs, ledgers and tags of
 that bill compared one to one: all equal. Never VOUCHERNUMBER / GUID / MASTERID / ALTERID / REMOTEID (Tally numbers; ids alter).
+**8 more Tally exports (5 Dec 2026: KA / HR Amazon, ADS, Meta invoice + debit note, Delhivery, Porter, Shiprocket):** rebuilt one by one;
+6 equal line for line, signs and bill allocations included. Rules taken from them: TDS rounds to the whole rupee; Amazon ADS TDS goes Cr TDS
+Payable 194C + Dr "TDS (Amazon)" (`Head.tdsRecover`, paise kept, cut down) and the party keeps the full bill (`Voucher.tdsRecovered`); a
+bill-wise party gets New Ref = full bill + a minus New Ref for the TDS; every non-party line sits on the side opposite the party
+(ISDEEMEDPOSITIVE Yes with a plus amount for the TDS line of a bill); a branch-billed bill uses the same rate ledgers ("CGST Input - 9%"),
+not branch ledgers; domestic reverse charge (Porter GTA) posts NO GST / RCM lines (the expense ledger carries "reverse charge applicable");
+Amazon's default expense ledger = "Amazon Fees (Generic)" (no "Amazon Fees" ledger). Not copied: Porter's allocation that holds the RCM GST
+(₹21,527.10 / −₹1,435.10, same net) and the Meta debit note's −₹0.45 allocation (the tool writes the full note). Tally exports are UTF-16.
 UNVERIFIED: head ledgers marked `confirmed: false` and the TDS rate per head (194C 2 % ads / platforms, 194H Snapmint, 194J Shopflo).
 
 ## Send to Tally (founder, 5 Dec 2026: "build this but keep it deactivated, I will activate it later")

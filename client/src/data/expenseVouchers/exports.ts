@@ -40,14 +40,22 @@ export function registrationXml(billedTo: string | null | undefined): string {
 
 export function voucherXml(v: Voucher): string {
   const party = v.lines.find((l) => l.kind === 'party');
+  const partyDr = v.lines.find((l) => l.kind === 'party')?.side === 'Dr';
   const rows = v.lines.map((l) => {
     const dr = l.side === 'Dr';
     // A credit note settles the bill it reverses (Agst Ref) when the reader found it; else it is its own New Ref.
     const agst = isCredit(v.bill) && v.bill.againstBill;
+    // As the books: the bill at its full value, and the TDS as a second (minus) line on the same reference (Meta / Delhivery / Porter exports).
+    const tdsCut = l.kind === 'party' && v.tds && !v.tdsRecovered ? v.tds.amount : 0;
+    const alloc = (n: number) => `<BILLALLOCATIONS.LIST><NAME>${esc(agst || v.bill.billNo)}</NAME><BILLTYPE>${agst ? 'Agst Ref' : 'New Ref'}</BILLTYPE><AMOUNT>${amt(n)}</AMOUNT></BILLALLOCATIONS.LIST>`;
+    const signed = dr ? -l.amount : l.amount;
     const bill = l.kind === 'party' && v.billWise !== false
-      ? `<BILLALLOCATIONS.LIST><NAME>${esc(agst || v.bill.billNo)}</NAME><BILLTYPE>${agst ? 'Agst Ref' : 'New Ref'}</BILLTYPE><AMOUNT>${amt(dr ? -l.amount : l.amount)}</AMOUNT></BILLALLOCATIONS.LIST>`
+      ? (tdsCut ? alloc(signed + (dr ? -tdsCut : tdsCut)) + alloc(dr ? tdsCut : -tdsCut) : alloc(signed))
       : '';
-    return `<LEDGERENTRIES.LIST><LEDGERNAME>${esc(l.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${dr ? 'Yes' : 'No'}</ISDEEMEDPOSITIVE>`
+    // Invoice view: the party sits on one side and every other line on the other, a line of the party's side shown as a minus (the TDS
+    // line of a bill = ISDEEMEDPOSITIVE Yes with a plus amount, as every exported bill shows). The amount sign keeps Dr / Cr.
+    const deemed = l.kind === 'party' ? dr : !partyDr;
+    return `<LEDGERENTRIES.LIST><LEDGERNAME>${esc(l.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${deemed ? 'Yes' : 'No'}</ISDEEMEDPOSITIVE>`
       + `<ISPARTYLEDGER>${l.kind === 'party' ? 'Yes' : 'No'}</ISPARTYLEDGER><AMOUNT>${amt(dr ? -l.amount : l.amount)}</AMOUNT>${bill}</LEDGERENTRIES.LIST>`;
   }).join('');
   // Same layout as Tally's own export of a booked expense bill (Up series Amazon bill, 5 Dec 2026): Invoice Voucher View,
