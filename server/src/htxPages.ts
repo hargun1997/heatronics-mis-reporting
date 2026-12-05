@@ -46,7 +46,7 @@ export const HTX_PAGES: HtxCatalog = {
     },
     {
       "id": "booking",
-      "name": "Book an invoice",
+      "name": "Book voucher",
       "group": "Accounts",
       "paths": [
         "/booking-assistant",

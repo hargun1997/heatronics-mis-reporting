@@ -45,7 +45,7 @@ test('home is Today; sub-routes and old addresses find their page', () => {
 
 test('breadcrumbs: Section › Page', () => {
   assert.deepEqual(breadcrumbsFor('/reporting/mis/insights'), [{ label: 'Reporting', href: '/today' }, { label: 'AI insights', href: undefined }]);
-  assert.deepEqual(breadcrumbsFor('/booking-assistant'), [{ label: 'Accounts', href: '/tasks' }, { label: 'Book an invoice', href: undefined }]);
+  assert.deepEqual(breadcrumbsFor('/booking-assistant'), [{ label: 'Accounts', href: '/tasks' }, { label: 'Book voucher', href: undefined }]);
   assert.deepEqual(breadcrumbsFor('/planning'), [{ label: 'Planning', href: undefined }, { label: '5-year plan', href: undefined }]);
 });
 

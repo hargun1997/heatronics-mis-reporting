@@ -943,7 +943,7 @@ Test `server/test/bankVouchers.test.ts` (synthetic data).
 
 
 ## Book pages (founder, 4 Dec 2026)
-ONE row of header tabs on 3 pages (`pages/booking/bookTabs.ts BOOK_TABS`): Book an invoice (`/booking-assistant`) · Monthly expense vouchers ·
+Menu item "Book voucher" (founder, 5 Dec 2026; was "Book an invoice"). ONE row of header tabs (`pages/booking/bookTabs.ts BOOK_TABS`): One invoice (`/booking-assistant`) · Monthly expense vouchers ·
 Bank vouchers; each page's steps are a ViewSwitch under the header. Book an invoice = "Upload and make XML" (`pages/booking/InvoiceXmlPanel.tsx`:
 same reader + model as expense vouchers, approve each voucher, XML + guide; work kept in localStorage `mis.book-invoice.v1`) | "Ask how to book"
 (the old assistant, `?view=ask`). Expense vouchers reads 3 files at a time (`READ_AT_ONCE`), shows "Reading the files" (now / next / done with
