@@ -41,7 +41,10 @@ export function registrationXml(billedTo: string | null | undefined): string {
 export function voucherXml(v: Voucher): string {
   const party = v.lines.find((l) => l.kind === 'party');
   const partyDr = v.lines.find((l) => l.kind === 'party')?.side === 'Dr';
-  const rows = v.lines.map((l) => {
+  // Tally's invoice view takes the FIRST ledger line as the party (the books' exports all start with it): the party line goes first, the
+  // others keep their order. With the party last, Tally put the expense ledger in the party slot and recalculated the GST (5 Dec 2026).
+  const ordered = [...v.lines.filter((l) => l.kind === 'party'), ...v.lines.filter((l) => l.kind !== 'party')];
+  const rows = ordered.map((l) => {
     const dr = l.side === 'Dr';
     // A credit note settles the bill it reverses (Agst Ref) when the reader found it; else it is its own New Ref.
     const agst = isCredit(v.bill) && v.bill.againstBill;
@@ -59,7 +62,9 @@ export function voucherXml(v: Voucher): string {
       + `<ISPARTYLEDGER>${l.kind === 'party' ? 'Yes' : 'No'}</ISPARTYLEDGER><AMOUNT>${amt(dr ? -l.amount : l.amount)}</AMOUNT>${bill}</LEDGERENTRIES.LIST>`;
   }).join('');
   // Same layout as Tally's own export of a booked expense bill (Up series Amazon bill, 5 Dec 2026): Invoice Voucher View,
-  // LEDGERENTRIES.LIST, party state + place of supply (= our registration's state), our registration and GSTIN.
+  // LEDGERENTRIES.LIST, party state + place of supply (= our registration's state), our registration and GSTIN. Voucher number = the
+  // supplier invoice number (founder, 5 Dec 2026: the type numbers "Automatic (Manual Override)", duplicates allowed; an import with no
+  // number stayed blank).
   const ours = v.bill.billedToGstin && isOwnGstin(v.bill.billedToGstin) ? v.bill.billedToGstin : HOME_GSTIN;
   const ourState = STATE_BY_CODE[ours.slice(0, 2)] ?? '';
   const supState = v.bill.supplierGstin && /^\d{2}/.test(v.bill.supplierGstin) ? STATE_BY_CODE[v.bill.supplierGstin.slice(0, 2)] ?? '' : '';
@@ -72,14 +77,14 @@ export function voucherXml(v: Voucher): string {
     + (ourState ? `<PLACEOFSUPPLY>${esc(ourState)}</PLACEOFSUPPLY>` : '')
     + `<VOUCHERTYPENAME>${esc(v.voucherType)}</VOUCHERTYPENAME><PARTYNAME>${partyName}</PARTYNAME>`
     + registrationXml(v.bill.billedToGstin)
-    + `<PARTYLEDGERNAME>${partyName}</PARTYLEDGERNAME><REFERENCE>${esc(v.bill.billNo)}</REFERENCE>`
+    + `<PARTYLEDGERNAME>${partyName}</PARTYLEDGERNAME><VOUCHERNUMBER>${esc(v.bill.billNo)}</VOUCHERNUMBER><REFERENCE>${esc(v.bill.billNo)}</REFERENCE>`
     + `<CONSIGNEEGSTIN>${ours}</CONSIGNEEGSTIN>${ourState ? `<CONSIGNEESTATENAME>${esc(ourState)}</CONSIGNEESTATENAME><VCHSTATUSTAXUNIT>${esc(ourState)} Registration</VCHSTATUSTAXUNIT>` : ''}`
     + `<NARRATION>${esc(v.narration)}</NARRATION><PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW><VCHENTRYMODE>Accounting Invoice</VCHENTRYMODE>`
     + `<EFFECTIVEDATE>${ymd(v.bill.date)}</EFFECTIVEDATE><ISINVOICE>Yes</ISINVOICE>${rows}</VOUCHER></TALLYMESSAGE>`;
 }
 
 export function tallyXml(vs: Voucher[], company = TALLY_COMPANY): string {
-  const body = exportable(vs).map(voucherXml).join('\n');
+  const body = exportable(vs).map((v) => voucherXml(v)).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA>`
     + `<REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>${esc(company)}</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC>`
     + `<REQUESTDATA>\n${body}\n</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>\n`;

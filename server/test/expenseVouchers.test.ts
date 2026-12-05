@@ -397,3 +397,13 @@ test('Parity: a bill under "Other bills" whose books party is a head party books
   assert.match(steps[2], /1 voucher imported/);
   assert.doesNotMatch(steps.join(' '), /Purchase-Services/);
 });
+
+test('Tally import (5 Dec 2026): the party line goes first (invoice view); voucher number = the supplier invoice number', async () => {
+  const X = await import('../../client/src/data/expenseVouchers/exports.ts');
+  const learned = { partyLedger: 'Snapmint Collection', partyHow: 'gstin', pastVouchers: 6, expenseLedgers: [{ ledger: 'BNPL Processing Fee - Snapmint', count: 6 }] } as never;
+  const a = { ...buildVoucher(bill({ id: 'a', headId: 'snapmint', billNo: '52592', date: '2026-11-30', taxable: 1619.78, igst: 291.56, total: 1911.34, learned })), status: 'ready' as const };
+  const xml = X.tallyXml([a]);
+  const names = [...xml.matchAll(/<LEDGERNAME>([^<]+)<\/LEDGERNAME>/g)].map((m) => m[1]);
+  assert.equal(names[0], 'Snapmint Collection');
+  assert.match(xml, /<VOUCHERNUMBER>52592<\/VOUCHERNUMBER><REFERENCE>52592<\/REFERENCE>/);
+});

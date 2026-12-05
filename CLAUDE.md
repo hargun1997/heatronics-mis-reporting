@@ -910,7 +910,10 @@ OBJVIEW / PERSISTEDVIEW "Invoice Voucher View", VCHENTRYMODE "Accounting Invoice
 state from its GSTIN), PLACEOFSUPPLY + CONSIGNEESTATENAME + VCHSTATUSTAXUNIT (our registration), GSTREGISTRATIONTYPE Regular, PARTYNAME,
 CONSIGNEEGSTIN, GSTREGISTRATION / CMPGSTIN / CMPGSTSTATE (confirmed by the export). Bill allocation only when the party ledger keeps bill-wise
 details (`/context` `billWise`, `Ctx.billWise`, `Voucher.billWise`; "Amazon Expenses (Creditors)" has none). Lines, signs, ledgers and tags of
-that bill compared one to one: all equal. Never VOUCHERNUMBER / GUID / MASTERID / ALTERID / REMOTEID (Tally numbers; ids alter).
+that bill compared one to one: all equal. Never GUID / MASTERID / ALTERID / REMOTEID. **Import fixes (5 Dec 2026, first live import):** the PARTY line
+is written FIRST (Tally's invoice view takes the first ledger line as the party; with it last, the expense ledger vanished and GST was recalculated);
+VOUCHERNUMBER = the supplier invoice number (founder: Purchase-Expense numbers "Automatic (Manual Override)", duplicates allowed; no number = blank).
+One invoice and the monthly tool: a bill under Other bills whose books party is a head party books as that head (`headForParty`).
 **8 more Tally exports (5 Dec 2026: KA / HR Amazon, ADS, Meta invoice + debit note, Delhivery, Porter, Shiprocket):** rebuilt one by one;
 6 equal line for line, signs and bill allocations included. Rules taken from them: (TDS rounding superseded: founder, 5 Dec 2026, "keep the paise": every TDS = base × rate cut down to the paisa); Amazon ADS TDS goes Cr TDS
 Payable 194C + Dr "TDS (Amazon)" (`Head.tdsRecover`) and the party keeps the full bill (`Voucher.tdsRecovered`); a
