@@ -156,7 +156,9 @@ export async function runSend(creds: Credentials, tool: SendTool, month: string,
     const books = new Map<string, TallyVoucher[] | null>();
     const why = new Map<string, string>();
     const basis = new Map<string, string>();
-    const sentNow: TallyVoucher[] = await (deps.sent?.() ?? Promise.resolve([])).catch(() => []);
+    const sentNow: TallyVoucher[] = [];
+    // Earlier sends count only when a stored copy stands in: a live read is the truth (a voucher deleted in Tally is gone).
+    let sentEarlier: TallyVoucher[] | null = null;
     for (const d of [...new Set(ok.map((i) => i.date))].sort()) {
       const ymd = d.replace(/-/g, '');
       let err = '';
@@ -171,7 +173,8 @@ export async function runSend(creds: Credentials, tool: SendTool, month: string,
       const st = await (deps.stored?.(ymd) ?? Promise.resolve(null)).catch(() => null);
       const age = st?.asOf ? deps.now() - Date.parse(st.asOf) : Infinity;
       if (st && age <= STORED_MAX_AGE_MS) {
-        books.set(d, st.vouchers);
+        sentEarlier ??= await (deps.sent?.() ?? Promise.resolve([])).catch(() => []);
+        books.set(d, [...st.vouchers, ...sentEarlier.filter((v) => v.date === d)]);
         basis.set(d, `Checked against the books stored at ${new Date(st.asOf as string).toISOString().slice(11, 16)} UTC (Tally did not answer the live check: ${err}).`);
       } else {
         books.set(d, null);

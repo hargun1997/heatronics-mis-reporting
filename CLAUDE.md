@@ -960,7 +960,7 @@ the page with Tally's error; (6) Tally closed or off = button disabled, XML down
 Salary vouchers; created vouchers get the same record as a download (`saveExport` → "In XML", out of the next XML and send). Test
 `server/test/tallySend.test.ts`. **Day check fallback (5 Dec 2026, first live try: "Tally did not answer for 2026-11-30"):** the live day read
 gets 90 s and one more try; when Tally still does not answer, a stored copy of that day read in the last 6 h (`storedDay`: partial file, else
-the stored month; `STORED_MAX_AGE_MS`) stands in, plus every voucher the MIS created in its last 30 sends (`sentBefore`); the result says which
+the stored month; `STORED_MAX_AGE_MS`) stands in, plus every voucher the MIS created in its last 30 sends (`sentBefore`, ONLY with a stored copy: a live read is the truth, so a voucher deleted in Tally is sent again); the result says which
 copy was used. Older or no copy = not sent, with Tally's error and what to do. Voucher rules (TDS by head, 194J technical vs professional)
 are the same in the expense tool, the booking assistant prompt, the expense advisor, `expenseMap.ts`, the handbook and the task checklist.
 UNVERIFIED until the first live send: Tally's answer tags over HTTP for an import.
