@@ -991,6 +991,16 @@ list and voucher cards show the voucher date. The head drawer lists each file's 
 line no longer falls on Fixed Fees; `Head.itemLedgers` (Flipkart: delivery / shipping / courier → "Flipkart Delivery Charges", to create in
 Tally) is checked first, also for a one-line bill (Flipkart India's Delivery Charges bill, 5 % GST, went to Commission). Calendar v10.
 
+**Flipkart one-line bills, reload ledgers, live "in Tally" (5 Dec 2026, founder: "delivery charges still go into some ledger … reload the
+ledgers and allow us to move ahead; sometimes we delete but it is not up to date"):** `normaliseRead` keeps a single fee line (it dropped
+it, so a Flipkart "Delivery Charges" bill fell on the commission ledger) and the reader prompt asks for every line; Flipkart files only are
+read once more (`cacheVersion` 4). "Already in Tally" = `/context` `booked` (`bookedRefs`: live bill vouchers of the stored books by
+supplier invoice no.) matched on every load (`model.ts bookedIn`: same bill no. + party ledger or GSTIN), never the `learned.booked` flag
+saved when the file was read (now only a fallback with no context). `POST /api/expense-vouchers/refresh {days}` (READ ONLY) reads the
+ledger masters again (`pullBooks masters`) and up to 6 days live (`pullDay`), kept in `expense-vouchers/live-days` and used over the stored
+copy until a newer stored copy (`withLiveDays`). Page: "Reload ledgers from Tally" on "Ledgers to create", "Check Tally again" on Not
+booked and in the drawer of a bill the books hold. Tests in `server/test/expenseVouchersServer.test.ts`.
+
 ## Send to Tally (founder, 5 Dec 2026: "build this but keep it deactivated, I will activate it later")
 The ONLY path in the MIS that writes to Tally: `server/src/connectors/tally/send.ts` (own sender `postVoucher`; every other request still
 goes through the read-only `post()` guard). OFF by default: store `tally/write-switch {enabled}`, turned on / off only by an admin

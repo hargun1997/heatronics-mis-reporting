@@ -27,7 +27,7 @@ import { checkGuide, exportable, tallyXml } from '../../data/expenseVouchers/exp
 import { SendToTally } from '../../components/accounts/SendToTally';
 import { ExportHistory } from '../../components/accounts/ExportHistory';
 import { expenseSendItems } from '../../data/tallySend/items';
-import { getExport, getFile, loadContext, loadMonth, readFile, saveExport, saveMonth, type Context, type ExportRef, type GuideSheet, type UpFile } from '../../data/expenseVouchers/api';
+import { getExport, getFile, loadContext, loadMonth, readFile, refreshFromTally, saveExport, saveMonth, type Context, type ExportRef, type GuideSheet, type UpFile } from '../../data/expenseVouchers/api';
 import { exportFileName } from '../../utils/exportName';
 import { TallyVoucher } from './expenseVoucherParts';
 
@@ -253,11 +253,13 @@ function PickList({ vouchers, unpicked, setUnpicked }: { vouchers: Voucher[]; un
 
 const FIELD = 'min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm tabular-nums';
 
-function VoucherDrawer({ v, left, ledgers, voucherTypes, onClose, onAccept, onUnapprove, onNext, onSkip, onEdit, onOverride, onBookAgain, onRemove }: {
+function VoucherDrawer({ v, left, ledgers, voucherTypes, onClose, onAccept, onUnapprove, onNext, onSkip, onEdit, onOverride, onBookAgain, onRemove, tallyDay, onCheckTally, checking }: {
   v: Voucher | null; left: number; ledgers: string[]; voucherTypes: string[]; onClose: () => void; onAccept: (id: string) => void;
   onUnapprove: (id: string) => void; onNext: () => void; onSkip: (id: string) => void;
   onBookAgain: (id: string) => void;
   onRemove: (id: string) => void;
+  /** The day of the bill the stored books hold (null when not in Tally); Check Tally again reads it live. */
+  tallyDay: string | null; onCheckTally: (days: string[]) => void; checking: boolean;
   onEdit: (id: string, change: Partial<Bill>) => void; onOverride: (id: string, change: OverrideChange | null) => void;
 }) {
   if (!v) return null;
@@ -289,6 +291,12 @@ function VoucherDrawer({ v, left, ledgers, voucherTypes, onClose, onAccept, onUn
       <div className="space-y-4 p-5">
         {v.status === 'ambiguous' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">The reader is not sure of this bill. Compare it with the file. Correct it, then approve it, or select Do not book.</p>}
         {v.status === 'check' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Read the {plural(v.issues.length, 'problem')} below. Fix the voucher, or approve it if it is correct.</p>}
+        {tallyDay && v.status === 'skip' && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800">
+            <span className="min-w-0 flex-1">The stored Tally books have this bill on {dayLabel(tallyDay)}. If you deleted it in Tally, read that day again.</span>
+            <Button size="sm" icon={<RotateCw size={14} />} disabled={checking} onClick={() => onCheckTally([tallyDay])}>{checking ? 'Reading Tally' : 'Check Tally again'}</Button>
+          </div>
+        )}
         {b.exportedIn && <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800">In the XML downloaded on {stamp(b.exportedIn.at)}. It stays out of the next XML.</p>}
         {v.issues.length > 0 && (
           <Panel title="Check these" count={v.issues.length}>
@@ -365,6 +373,7 @@ export function ExpenseVouchersPage() {
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState<Filter>('todo');
   const [toRemove, setToRemove] = useState<Set<string>>(new Set());
+  const [refreshing, setRefreshing] = useState(false);
   const [unpicked, setUnpicked] = useState<Set<string>>(new Set());
   const [view, setView] = useState<'bills' | 'parties'>('bills');
   const [party, setParty] = useState<string | null>(null);
@@ -415,7 +424,7 @@ export function ExpenseVouchersPage() {
     return () => clearTimeout(t);
   }, [bills, files, accepted, skipped, loaded, month, sample]);
 
-  const ctx: Ctx | undefined = useMemo(() => (context && !sample ? { tax: context.tax, known: new Set(context.ledgers), types: context.voucherTypes ?? [], billWise: context.billWise ? new Set(context.billWise) : undefined } : undefined), [context, sample]);
+  const ctx: Ctx | undefined = useMemo(() => (context && !sample ? { booked: context.booked, tax: context.tax, known: new Set(context.ledgers), types: context.voucherTypes ?? [], billWise: context.billWise ? new Set(context.billWise) : undefined } : undefined), [context, sample]);
   const vouchers = useMemo(() => buildVouchers(bills, new Set(), ctx, sample ? undefined : month).map((v): Voucher => {
     if (skipped.has(v.id)) return { ...v, status: 'skip' };
     if (v.status === 'exported' || v.otherMonth) return v;
@@ -698,6 +707,26 @@ export function ExpenseVouchersPage() {
   const byParty = [...shown.reduce((m, v) => { const k = partyOf(v); const r = m.get(k) ?? { party: k, list: [] as Voucher[] }; r.list.push(v); return m.set(k, r); }, new Map<string, { party: string; list: Voucher[] }>()).values()]
     .sort((a, b) => b.list.length - a.list.length);
   const toCreate = ledgersToCreate(vouchers.filter((v) => v.status !== 'skip' && v.status !== 'exported'));
+  // The day of each bill the stored books already hold: Check Tally again reads those days live.
+  const tallyDayOf = (b: Bill): string | null => {
+    const no = b.billNo.trim().toUpperCase(), gst = (b.supplierGstin ?? '').toUpperCase(), party = b.learned?.partyLedger;
+    return context?.booked?.find((r) => r.ref === no && ((!!party && r.party === party) || (!!gst && r.gstin === gst)))?.date ?? null;
+  };
+  const tallyDays = [...new Set(vouchers.filter((v) => v.status === 'skip').map((v) => tallyDayOf(v.bill)).filter((d): d is string => !!d))].sort();
+  /** Reads the ledger masters again and the given days live from Tally (READ ONLY), then loads the context again. */
+  const refreshTally = async (days: string[]) => {
+    setRefreshing(true);
+    try {
+      const r = await refreshFromTally(days);
+      if (r.status === 'not_connected') { toast(r.detail || 'Tally is not connected.'); return; }
+      if (r.status === 'down') { toast(`Tally did not answer. Open TallyPrime with the company, then try again.${r.error ? ` (${r.error})` : ''}`); return; }
+      setContext(await loadContext());
+      const parts = [r.masters ? 'Ledgers read again' : 'Ledgers not read', r.read?.length ? `${plural(r.read.length, 'day')} read again` : '', r.failed?.length ? `${plural(r.failed.length, 'day')} not read` : ''].filter(Boolean);
+      toast(`${parts.join('. ')}.`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Tally could not be read.');
+    } finally { setRefreshing(false); }
+  };
   const headFiles = openHead ? files.filter((f) => f.headId === openHead) : [];
   const moves = ledgerMoves(picked);
 
@@ -778,7 +807,10 @@ export function ExpenseVouchersPage() {
 
               {step === 'check' && toCreate.length > 0 && (
                 <Panel className="mt-4" title="Ledgers to create in Tally" count={toCreate.length}
-                  action={<InfoTip label="Why">The tool never makes a ledger or a voucher type. Create these in TallyPrime, then select Pull Tally now on Tally health. The vouchers then leave Check.</InfoTip>}>
+                  action={<span className="flex items-center gap-2">
+                    <Button size="sm" icon={<RotateCw size={14} />} disabled={refreshing} onClick={() => void refreshTally([])}>{refreshing ? 'Reading Tally' : 'Reload ledgers from Tally'}</Button>
+                    <InfoTip label="Why">The tool never makes a ledger or a voucher type. Create these in TallyPrime, then select Reload ledgers from Tally. The vouchers then leave Check.</InfoTip>
+                  </span>}>
                   <ul className="divide-y divide-slate-200">
                     {toCreate.map((t) => (
                       <li key={t.ledger} className="flex flex-wrap items-center gap-2 py-1.5 text-sm">
@@ -804,6 +836,8 @@ export function ExpenseVouchersPage() {
                       { id: 'bills', label: 'Bills' }, { id: 'parties', label: 'By party' },
                     ]} />
                     {party && <Button size="sm" variant="text" onClick={() => setParty(null)}>Party: {party} ×</Button>}
+                    {filter === 'skip' && tallyDays.length > 0 && <Button size="sm" variant="text" icon={<RotateCw size={14} />} disabled={refreshing} title="Reads Tally again for the days of the bills marked as already in Tally."
+                      onClick={() => void refreshTally(tallyDays.slice(-6))}>{refreshing ? 'Reading Tally' : `Check Tally again (${plural(Math.min(6, tallyDays.length), 'day')})`}</Button>}
                     {view === 'bills' && <Button size="sm" variant="text" onClick={() => setAsCards((x) => !x)}>{asCards ? 'Show as table' : 'Show as vouchers'}</Button>}
                   </span>}>
                   {view === 'parties' && shown.length ? (
@@ -929,7 +963,8 @@ export function ExpenseVouchersPage() {
       <VoucherDrawer v={vouchers.find((v) => v.id === openId) ?? null} ledgers={context?.ledgers ?? []} voucherTypes={context?.voucherTypes ?? []}
         left={n.todo - (vouchers.find((v) => v.id === openId && isTodo(v)) ? 1 : 0)}
         onNext={() => setOpenId(nextTodo(openId))} onUnapprove={unapprove}
-        onClose={() => setOpenId(null)} onAccept={accept} onSkip={skip} onEdit={edit} onOverride={override} onBookAgain={(id) => void bookAgain(id)} onRemove={(id) => void removeVoucher(id)} />
+        onClose={() => setOpenId(null)} onAccept={accept} onSkip={skip} onEdit={edit} onOverride={override} onBookAgain={(id) => void bookAgain(id)} onRemove={(id) => void removeVoucher(id)}
+        tallyDay={(() => { const ov = vouchers.find((x) => x.id === openId); return ov ? tallyDayOf(ov.bill) : null; })()} onCheckTally={(d) => void refreshTally(d)} checking={refreshing} />
 
       <Drawer open={!!openHead} onClose={() => setOpenHead(null)} title={HEADS.find((h) => h.id === openHead)?.label} subtitle={`${plural(headFiles.length, 'file')}. Select a bill to see its voucher.`} width={560}>
         <ul className="divide-y divide-slate-200">
