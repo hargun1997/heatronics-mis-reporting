@@ -136,7 +136,9 @@ ${inputClause}
 - Heatronics is registered for GST in Uttar Pradesh (state code 09). DEFAULT to intra-state CGST + SGST (split the GST amount equally between Input CGST and Input SGST). Switch to Input IGST ONLY when the vendor's GSTIN starts with anything other than "09", or the vendor's billing state on the invoice is clearly outside UP, or the vendor is foreign (origin = Foreign). When in doubt, assume intra-UP CGST+SGST and add a one-line warning asking the operator to confirm vendor state. Pick the exact GST ledger names from the master (group "GST Input" — match case and punctuation).
 - TDS: when TDS applies, you MUST add a Cr line for the appropriate TDS Payable ledger from the master. Pick the section by reading the expense description / nature:
     · 194C  → Contractor / freight / job-work / courier / printing / packaging service
-    · 194J  → Professional fees / consultancy / technical services / legal / CA / CS / IT services / SaaS-as-service
+    · 194J technical (2 %) → SaaS / IT / technical services (Shopflo, BiteSpeed, IVR): ledger "TDS Payable - 194J(Technical Services)"
+    · 194J professional (10 %) → CA / CS / legal / audit / consultancy / director fees: ledger "TDS Payable - 194J (Professional)"
+    · Ads (Meta, Google, Amazon ADS bills, Flipkart ad lines): 194C 2 %. Marketplace commission and fees (Amazon fee bills, Flipkart commission): no TDS (194-O). Blinkit: no TDS. Credit notes: no TDS.
     · 194-I → Rent (building, plant, equipment)
     · 194H  → Brokerage / commission / channel-fee commissions
     · 194Q  → Large goods purchase (only when explicitly flagged)

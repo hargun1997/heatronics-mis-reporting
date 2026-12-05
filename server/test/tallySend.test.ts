@@ -72,6 +72,29 @@ test('send run: date not read = not sent; booked = skipped; a twin in the same s
   assert.match(log.items.find((i) => i.key === 'd')!.detail!, /BADLEDGER/);
 });
 
+test('live day read fails: a stored day read in the last 6 h stands in (said on the result); an old one does not; earlier sends count', async () => {
+  const now = Date.parse('2026-12-05T08:00:00Z');
+  let tries = 0;
+  const base = {
+    pull: async () => { tries++; throw new Error('Tally did not answer within 90 s.'); },
+    post: async () => ({ created: 1, altered: 0, deleted: 0, errors: 0, exceptions: 0, lastVchId: '1', messages: [] }),
+    now: () => now, lock: <T>(fn: () => Promise<T>) => fn(), save: async () => undefined,
+  };
+  const fresh = await S.runSend({ host: 'x' } as never, 'expense', '2026-11', [item({ key: 'a', ref: 'INV-A', amount: 500 }), item({ key: 'b', ref: 'INV-OLD' }), item({ key: 'c', ref: 'INV-SENT' })], 'x', {
+    ...base,
+    stored: async () => ({ vouchers: [tv({ reference: 'INV-OLD' })], asOf: '2026-12-05T05:00:00Z' }),
+    sent: async () => [tv({ reference: 'INV-SENT' })],
+  });
+  assert.equal(tries, 2, 'one more live try before the stored copy');
+  assert.deepEqual(Object.fromEntries(fresh.items.map((i) => [i.key, i.status])), { a: 'created', b: 'already', c: 'already' });
+  assert.match(fresh.items.find((i) => i.key === 'a')!.detail!, /stored at 05:00 UTC.*did not answer within 90 s/);
+  const old = await S.runSend({ host: 'x' } as never, 'expense', '2026-11', [item({ key: 'a', ref: 'INV-A' })], 'x', {
+    ...base, stored: async () => ({ vouchers: [], asOf: '2026-12-04T20:00:00Z' }),
+  });
+  assert.equal(old.items[0].status, 'not-checked');
+  assert.match(old.items[0].detail!, /within 90 s.*12 h old/);
+});
+
 test('switch: OFF by default; postVoucher refuses while off; env TALLY_WRITE=off wins over the switch', async () => {
   assert.equal(await S.sendEnabled(), false);
   await assert.rejects(() => S.postVoucher({ host: 'http://example.test' } as never, voucher(), 1000, (async () => { throw new Error('must not call'); }) as never), /turned off/);

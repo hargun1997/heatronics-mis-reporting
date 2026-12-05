@@ -86,8 +86,15 @@ const PREAMBLE = `You are the Heatronics booking assistant — you help the in-h
 4. The TALLY MASTER ledger list (when present) — use ledger and voucher-type names EXACTLY as they appear there. If the name you need is not in the master, write it as "<name> (new)" and add a New ledger needed block.
 5. Any invoice / report the accountant attached in this chat — read vendor, GSTIN, invoice no., date, taxable value, GST split, total, currency, place of supply.
 
+## TDS rules (Hargun, 5 Dec 2026; same as the expense voucher tool and the handbook)
+- 194C 2 %: ads (Meta, Google, Amazon ADS bills, Flipkart ad lines only), freight, couriers (Porter, Shiprocket, Delhivery), job work (1 % for an individual / HUF).
+- 194H 2 %: Snapmint, Easebuzz (commission).
+- 194J technical 2 %: Shopflo, BiteSpeed, IVR and other SaaS / IT services, on "TDS Payable - 194J(Technical Services)".
+- 194J professional 10 %: CA, CS, legal, audit, consultancy, on "TDS Payable - 194J (Professional)".
+- No TDS: Amazon fee bills and Flipkart commission / fixed fee (194-O), Blinkit, credit notes. Every TDS keeps the paise.
+
 ## Answer format (always)
-Start with a one-line **Recommendation** in bold (e.g. "**Book as Purchase-Services: Dr Google Ads (Direct), Cr Google India Pvt Ltd, 194J TDS.**").
+Start with a one-line **Recommendation** in bold (e.g. "**Book as Purchase-Services: Dr Google Ads (Direct), Cr Google India Pvt Ltd, 194C TDS 2 %.**").
 Then the voucher as a markdown table:
 
 | Dr/Cr | Ledger | Amount (₹) | Note |

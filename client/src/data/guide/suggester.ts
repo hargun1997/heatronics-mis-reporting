@@ -324,7 +324,7 @@ export function suggest(input: SuggesterInput): SuggesterOutput {
       counterParty: party ? `${party} (Sundry Creditor)` : 'Sundry Creditor',
       gstLedgers: intraState === false ? ['Input IGST'] : ['Input CGST', 'Input SGST'],
       clearingExplanation:
-        'Expenses are booked directly in Tally (not routed via Tranzact). If TDS is applicable, add a TDS credit line for the appropriate section (194C / 194J / 194-I).',
+        'Expenses are booked directly in Tally (not routed via Tranzact). If TDS is applicable, add a TDS credit line for the appropriate section (194C ads / freight / job work; 194H commission; 194J 2 % technical on TDS Payable - 194J(Technical Services); 194J 10 % professional; 194-I rent).',
       journal: [
         { side: 'Dr', ledger: '[Expense ledger]', amount: money(g.base) },
         ...(intraState === false
