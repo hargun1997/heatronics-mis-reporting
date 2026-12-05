@@ -56,6 +56,8 @@ export interface Head {
 /** Technical services 194J at 2 % (founder, 5 Dec 2026): own ledger + nature in Tally; Shopflo, BiteSpeed, IVR from now on. The older
  *  bills on "TDS Payable - 194J (Professional)" are re-linked later (Tally audit task). */
 export const TDS_194J_TECH = 'TDS Payable - 194J(Technical Services)';
+/** 194J at 10 % = professional (CA, legal, consultancy): nature "194J-Legal/Professional Charges". */
+export const TDS_194J_PROF = 'TDS Payable - 194J (Professional)';
 
 export const HEADS: Head[] = [
   { id: 'amazon', tdsRecover: 'TDS (Amazon)', label: 'Amazon', files: 'Fee and Ads invoices', partyLedger: 'Amazon Expenses (Creditors)', expenseLedger: 'Amazon Fees (Generic)', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
@@ -523,7 +525,8 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   const tds = tdsRule ? { ...tdsRule, amount: tdsAmount(tdsRule.rate), base: r2(tdsBase) } : null;
   // 194J at 2 % = technical services: always the technical ledger (the learned one is the old 10 % professional ledger).
   const techJ = tds?.section === '194J' && Math.abs(tds.rate - 0.02) < 1e-9;
-  if (tds) add('Cr', 'tds', 'tds', (techJ ? head.tdsLedger ?? TDS_194J_TECH : undefined) ?? (o.tds === undefined ? head.tdsLedger ?? b.learned?.tdsLedger : undefined) ?? t?.tds[tds.section] ?? `TDS Payable ${tds.section}`, tds.amount);
+  const profJ = tds?.section === '194J' && Math.abs(tds.rate - 0.1) < 1e-9;
+  if (tds) add('Cr', 'tds', 'tds', (techJ ? head.tdsLedger ?? TDS_194J_TECH : profJ ? TDS_194J_PROF : undefined) ?? (o.tds === undefined ? head.tdsLedger ?? b.learned?.tdsLedger : undefined) ?? t?.tds[tds.section] ?? `TDS Payable ${tds.section}`, tds.amount);
   // Amazon ADS bills: Amazon pays the TDS back, so the books debit "TDS (Amazon)" and the party keeps the full bill.
   const recover = tds && head.tdsRecover ? head.tdsRecover : undefined;
   if (tds && recover) add('Dr', 'tds-recover', 'tds', recover, tds.amount);

@@ -463,3 +463,12 @@ test('TDS expense nature: each expense line of a TDS bill carries its nature of 
   assert.equal(fk.match(/<TDSEXPENSEALLOCATIONS\.LIST>/g)?.length, 1, 'Flipkart: the ad line only');
   assert.match(fk, /<TDSASSESSABLEVALUE>-1004\.00<\/TDSASSESSABLEVALUE>/);
 });
+
+test('194J by rate: 2 % = technical ledger + nature, 10 % = professional ledger + nature, whatever the books used before', async () => {
+  const X = await import('../../client/src/data/expenseVouchers/exports.ts');
+  const learned = { partyLedger: 'Some CA Firm', partyHow: 'gstin', pastVouchers: 3, tdsLedger: 'TDS Payable - 194J(Technical Services)', expenseLedgers: [{ ledger: 'Professional Fees', count: 3 }] } as never;
+  const prof = buildVoucher(bill({ headId: 'other', supplier: 'Some CA Firm', taxable: 50000, igst: 9000, total: 59000, learned, override: { tds: { section: '194J', rate: 0.1 } } }));
+  assert.equal(prof.lines.find((l) => l.key === 'tds')?.ledger, 'TDS Payable - 194J (Professional)');
+  assert.match(X.voucherXml(prof), /<CATEGORY>194J-Legal\/Professional Charges<\/CATEGORY>.*<TAXRATE>10<\/TAXRATE>.*<TAX>5000\.00<\/TAX>/);
+  assert.match(X.voucherXml(prof), /<NATUREOFPAYMENT>194J-Legal\/Professional Charges<\/NATUREOFPAYMENT>/);
+});
