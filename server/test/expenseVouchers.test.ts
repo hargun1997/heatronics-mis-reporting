@@ -289,3 +289,12 @@ test('XML sets our GST registration from the billed-to GSTIN', async () => {
   const home = tallyXml([{ ...buildVoucher(bill({ billedToGstin: null, foreign: true })), status: 'ready' }]);
   assert.match(home, />Uttar Pradesh Registration</);
 });
+
+test('ad invoices: every campaign line goes on the one ad ledger (no "No past ledger fits")', () => {
+  const b = { ...bill({ id: 'm1', headId: 'meta', supplier: 'Facebook India Online Services Pvt. Ltd.' }), items: [{ text: 'Brand_Knee_CBO_Open', amount: 600 }, { text: 'Brand_ABO_Retarget', amount: 400 }] } as never;
+  const v = buildVoucher(b, { ctx: { known: new Set(['Meta Ads (Direct)', 'Other Fee Ledger']) } } as never);
+  const dr = v.lines.filter((l) => l.kind === 'expense');
+  assert.equal(dr.length, 1);
+  assert.ok(dr.every((l) => l.ledger === dr[0].ledger), 'one expense ledger');
+  assert.ok(!v.issues.some((i) => /No past ledger fits/.test(i)));
+});
