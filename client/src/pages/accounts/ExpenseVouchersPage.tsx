@@ -16,7 +16,7 @@ import { Empty, ErrorBox, InfoTip, Loading, Panel, StepNo } from '../../componen
 import { Button } from '../../components/ui/Button';
 import { StatusPill, type PillTone } from '../../components/ui/StatusPill';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
-import { confirmDialog, toast } from '../../components/ui/feedback';
+import { askText, confirmDialog, toast } from '../../components/ui/feedback';
 import { dayLabel, inrExact, inrShort } from '../../utils/money';
 import { loadXlsx } from '../../utils/xlsxLazy';
 import {
@@ -236,7 +236,7 @@ function PickList({ vouchers, unpicked, setUnpicked }: { vouchers: Voucher[]; un
                     <li key={v.id}>
                       <label className="flex cursor-pointer items-center gap-2 text-sm">
                         <input type="checkbox" className="h-4 w-4 accent-accent-600" checked={!unpicked.has(v.id)} onChange={(e) => toggle([v.id], e.target.checked)} />
-                        <span className="min-w-0 flex-1 truncate text-slate-800">{v.bill.supplier} · <span className="font-mono text-xs">{v.bill.billNo}</span>{isCredit(v.bill) ? ' · credit note' : ''}</span>
+                        <span className="min-w-0 flex-1 truncate text-slate-800">{v.bill.supplier} · <span className="font-mono text-xs">{v.bill.billNo}</span> · {v.date ? dayLabel(v.date) : 'No date'}{isCredit(v.bill) ? ' · credit note' : ''}</span>
                         <span className="text-xs tabular-nums text-slate-600">{isCredit(v.bill) ? '−' : ''}{inrExact(v.bill.total)}</span>
                       </label>
                     </li>
@@ -253,10 +253,11 @@ function PickList({ vouchers, unpicked, setUnpicked }: { vouchers: Voucher[]; un
 
 const FIELD = 'min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm tabular-nums';
 
-function VoucherDrawer({ v, left, ledgers, voucherTypes, onClose, onAccept, onUnapprove, onNext, onSkip, onEdit, onOverride, onBookAgain }: {
+function VoucherDrawer({ v, left, ledgers, voucherTypes, onClose, onAccept, onUnapprove, onNext, onSkip, onEdit, onOverride, onBookAgain, onRemove }: {
   v: Voucher | null; left: number; ledgers: string[]; voucherTypes: string[]; onClose: () => void; onAccept: (id: string) => void;
   onUnapprove: (id: string) => void; onNext: () => void; onSkip: (id: string) => void;
   onBookAgain: (id: string) => void;
+  onRemove: (id: string) => void;
   onEdit: (id: string, change: Partial<Bill>) => void; onOverride: (id: string, change: OverrideChange | null) => void;
 }) {
   if (!v) return null;
@@ -269,15 +270,17 @@ function VoucherDrawer({ v, left, ledgers, voucherTypes, onClose, onAccept, onUn
     </label>
   );
   return (
-    <Drawer open onClose={onClose} width={580} title={b.supplier} subtitle={`Bill ${b.billNo || 'not read'} · ${b.date ? dayLabel(b.date) : 'no date'}`}
+    <Drawer open onClose={onClose} width={580} title={b.supplier} subtitle={`Bill ${b.billNo || 'not read'} · ${b.date ? dayLabel(b.date) : 'no date'}${v.date && v.date !== b.date ? ` · voucher ${dayLabel(v.date)}` : ''}`}
       badges={<><StatusPill size="sm" toneName={STATUS[v.status].tone} dot>{STATUS[v.status].word}</StatusPill><StatusPill size="sm" toneName={TAX_TONE[v.tax.kind]}>{TAX_WORDS[v.tax.kind]}</StatusPill></>}
       footer={v.status === 'exported' ? <>
         <Button onClick={() => onBookAgain(v.id)}>Put back in the next XML</Button>
         <Button variant="primary" onClick={onClose}>Close</Button>
       </> : v.status === 'ready' ? <>
+        <Button variant="text" icon={<X size={16} />} onClick={() => onRemove(v.id)}>Remove voucher</Button>
         <Button onClick={() => onUnapprove(v.id)}>Remove approval</Button>
         <Button variant="primary" icon={<ArrowRight size={16} />} onClick={onNext}>{left ? `Next (${left} to approve)` : 'Close'}</Button>
       </> : <>
+        <Button variant="text" icon={<X size={16} />} onClick={() => onRemove(v.id)}>Remove voucher</Button>
         {v.status !== 'skip' ? <Button onClick={() => onSkip(v.id)}>Do not book</Button> : <Button onClick={onClose}>Close</Button>}
         <Button variant="primary" icon={<Check size={16} />} disabled={!balanced(v)} title={balanced(v) ? undefined : 'Debit and credit are not equal.'} onClick={() => onAccept(v.id)}>
           {v.status === 'skip' ? 'Book and approve' : left > 1 ? 'Approve and next' : 'Approve'}
@@ -509,6 +512,36 @@ export function ExpenseVouchersPage() {
     if (n && !(await confirmDialog({ title: `Remove ${f.name}?`, body: `Its ${plural(n, 'voucher')} leave this page. The original file stays stored.`, confirm: 'Remove', danger: true }))) return;
     setFiles((cur) => cur.filter((x) => !(x.name === f.name && x.headId === f.headId)));
     setBills((cur) => cur.filter((b) => !(b.file === f.name && b.headId === f.headId)));
+  };
+  /** Remove one voucher from the page (founder, 5 Dec 2026: "a double lock remove mechanism"): a confirm, then the bill number typed.
+   *  A voucher already in an XML or sent to Tally cannot be removed here (it would be booked again from a new read). */
+  const removeVoucher = async (id: string) => {
+    const b = bills.find((x) => x.id === id);
+    if (!b) return;
+    if (b.exportedIn) { toast('This voucher is in an XML or in Tally. It cannot be removed here.'); return; }
+    if (!(await confirmDialog({ title: `Remove the voucher for ${b.supplier} ${b.billNo || ''}?`, body: 'It leaves this page and the next XML. The original file stays stored. Tally does not change.', confirm: 'Next', danger: true }))) return;
+    const key = (b.billNo || 'REMOVE').trim();
+    const typed = await askText({ title: 'Type to confirm', label: `Type ${key} to remove this voucher`, confirm: 'Remove voucher' });
+    if (typed == null) return;
+    if (typed.trim().toUpperCase() !== key.toUpperCase()) { toast('The text does not match. Nothing was removed.'); return; }
+    setBills((cur) => cur.filter((x) => x.id !== id));
+    setAccepted((cur) => { const n = new Set(cur); n.delete(id); return n; });
+    setSkipped((cur) => { const n = new Set(cur); n.delete(id); return n; });
+    setOpenId(null);
+    toast('Voucher removed.');
+  };
+  /** Read a file again from the stored original (no new upload). Refused when one of its bills is already in an XML or in Tally. */
+  const readAgain = async (f: UpFile) => {
+    if (bills.some((b) => b.file === f.name && b.headId === f.headId && b.exportedIn)) { toast('A bill of this file is in an XML or in Tally. Read again is off for this file.'); return; }
+    const mem = pending.current.get(`${f.headId}|${f.name}`);
+    if (mem) { readOne(f.headId, mem, f.name); return; }
+    if (!f.fileId) { toast('The original is not stored. Add the file again.'); return; }
+    try {
+      const x = await getFile(month, f.fileId);
+      const bytes = Uint8Array.from(atob(x.data), (c) => c.charCodeAt(0));
+      readOne(f.headId, new File([bytes], f.name, { type: x.mime }), f.name);
+      toast('Reading the file again.');
+    } catch (e) { toast(e instanceof Error ? e.message : 'The file did not load.'); }
   };
   /** The next voucher waiting for approval after this one, in the order shown (wraps round). */
   const nextTodo = (after: string | null) => {
@@ -775,6 +808,7 @@ export function ExpenseVouchersPage() {
                     <DataTable label="Vouchers" rows={shown} rowKey={(v) => v.id} onRow={(v) => setOpenId(v.id)} minWidth={860}
                       columns={[
                         { key: 'bill', label: 'Bill', main: true, cell: (v) => <span><span className="block font-medium text-slate-900">{v.bill.supplier}</span><span className="font-mono text-xs text-slate-600">{v.bill.billNo || 'No bill number'}</span></span> },
+                        { key: 'date', label: 'Date', cell: (v) => <span><span className="block tabular-nums">{v.date ? dayLabel(v.date) : 'No date'}</span>{v.date && v.bill.date && v.date !== v.bill.date && <span className="text-xs text-slate-500">bill {dayLabel(v.bill.date)}</span>}</span> },
                         { key: 'type', label: 'Voucher type', quiet: true, wideOnly: true, cell: (v) => <span><span className="block">{v.voucherType}</span><span className="text-xs text-slate-500">{v.head.label}{v.bill.override ? ' · changed' : ''}</span></span> },
                         { key: 'tax', label: 'Tax', cell: (v) => <StatusPill size="sm" toneName={TAX_TONE[v.tax.kind]}>{TAX_WORDS[v.tax.kind]}</StatusPill> },
                         { key: 'taxable', label: 'Taxable (₹)', num: true, cell: (v) => (isCredit(v.bill) ? `−${inrExact(v.bill.taxable)}` : inrExact(v.bill.taxable)) },
@@ -854,24 +888,40 @@ export function ExpenseVouchersPage() {
       <VoucherDrawer v={vouchers.find((v) => v.id === openId) ?? null} ledgers={context?.ledgers ?? []} voucherTypes={context?.voucherTypes ?? []}
         left={n.todo - (vouchers.find((v) => v.id === openId && isTodo(v)) ? 1 : 0)}
         onNext={() => setOpenId(nextTodo(openId))} onUnapprove={unapprove}
-        onClose={() => setOpenId(null)} onAccept={accept} onSkip={skip} onEdit={edit} onOverride={override} onBookAgain={(id) => void bookAgain(id)} />
+        onClose={() => setOpenId(null)} onAccept={accept} onSkip={skip} onEdit={edit} onOverride={override} onBookAgain={(id) => void bookAgain(id)} onRemove={(id) => void removeVoucher(id)} />
 
-      <Drawer open={!!openHead} onClose={() => setOpenHead(null)} title={HEADS.find((h) => h.id === openHead)?.label} subtitle={plural(headFiles.length, 'file')} width={460}>
+      <Drawer open={!!openHead} onClose={() => setOpenHead(null)} title={HEADS.find((h) => h.id === openHead)?.label} subtitle={`${plural(headFiles.length, 'file')}. Select a bill to see its voucher.`} width={560}>
         <ul className="divide-y divide-slate-200">
           {headFiles.map((f) => {
             const read = bills.filter((b) => b.file === f.name && b.headId === f.headId).length;
+            const fileVouchers = vouchers.filter((v) => v.bill.file === f.name && v.bill.headId === f.headId);
             return (
-              <li key={f.name} className="flex items-center gap-3 py-2">
+              <li key={f.name} className="py-2">
+                <div className="flex items-center gap-3">
                 <FileText size={16} className="shrink-0 text-slate-500" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm text-slate-900">{f.name}</span>
+                  <span className="block truncate text-sm text-slate-900" title={f.name}>{f.name}</span>
                   <span className={`text-xs ${f.state === 'failed' ? 'text-red-700' : 'text-slate-600'}`}>
                     {f.state === 'read' ? `${plural(read, 'bill')} read` : f.state === 'failed' ? f.error ?? 'Read failed.' : f.state === 'reading' ? `Reading · ${dur(secs(f.startedAt, undefined, nowMs))}` : 'Waiting to read'}
                   </span>
                 </span>
                 {f.state === 'failed' && <Button size="sm" variant="text" icon={<RotateCw size={14} />} onClick={() => retry(f)}>Try again</Button>}
+                {f.state === 'read' && f.fileId && <Button size="sm" variant="text" icon={<RotateCw size={14} />} aria-label={`Read ${f.name} again`} onClick={() => void readAgain(f)}>Read again</Button>}
                 {f.fileId && <Button size="sm" variant="text" icon={<Download size={14} />} aria-label={`Download ${f.name}`} onClick={() => void openOriginal(f)}>Original</Button>}
                 <Button size="sm" variant="text" icon={<X size={14} />} aria-label={`Remove ${f.name}`} onClick={() => void removeFile(f)}>Remove</Button>
+                </div>
+                {fileVouchers.length > 0 && (
+                  <ul className="ml-7 mt-1 space-y-1">
+                    {fileVouchers.map((v) => (
+                      <li key={v.id}>
+                        <Button size="sm" variant="text" className="!h-auto w-full !justify-between !px-2 !py-1 text-left" onClick={() => setOpenId(v.id)}>
+                          <span className="min-w-0 truncate font-normal text-slate-800"><span className="font-mono text-xs">{v.bill.billNo || 'No bill number'}</span> · {v.date ? dayLabel(v.date) : 'No date'}{isCredit(v.bill) ? ' · credit note' : ''}</span>
+                          <span className="flex shrink-0 items-center gap-2 font-normal"><span className="tabular-nums text-slate-700">{isCredit(v.bill) ? '−' : ''}{inrExact(v.bill.total)}</span><StatusPill size="sm" toneName={STATUS[v.status].tone} dot>{STATUS[v.status].word}</StatusPill></span>
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </li>
             );
           })}

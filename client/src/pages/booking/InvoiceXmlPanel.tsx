@@ -9,7 +9,7 @@ import { Empty, InfoTip, Panel, StepNo } from '../../components/ui/states';
 import { Button } from '../../components/ui/Button';
 import { StatusPill, type PillTone } from '../../components/ui/StatusPill';
 import { confirmDialog, toast } from '../../components/ui/feedback';
-import { inrExact } from '../../utils/money';
+import { dayLabel, inrExact } from '../../utils/money';
 import { loadXlsx } from '../../utils/xlsxLazy';
 import {
   balanced, buildVouchers, checkSteps, HEADS, mergeOverride, type Bill, type Ctx, type OverrideChange, type Voucher, type VoucherStatus,
@@ -144,7 +144,7 @@ export function InvoiceXmlPanel() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <div className="space-y-4 lg:col-span-2">
             {vouchers.map((v) => (
-              <Panel key={v.id} title={`${v.bill.supplier} · ${v.bill.billNo || 'no bill number'}`}
+              <Panel key={v.id} title={`${v.bill.supplier} · ${v.bill.billNo || 'no bill number'} · ${v.date ? dayLabel(v.date) : 'no date'}`}
                 action={<StatusPill size="sm" toneName={STATUS[v.status].tone} dot>{STATUS[v.status].word}</StatusPill>}>
                 {v.issues.length > 0 && (
                   <ol className="mb-3 space-y-1">{v.issues.map((t, i) => <li key={i} className="flex gap-2 text-sm text-slate-800"><StepNo n={i + 1} />{t}</li>)}</ol>

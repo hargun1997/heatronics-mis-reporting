@@ -969,6 +969,11 @@ reader mixed them (two totals for one number = ambiguous). `services/expenseVouc
 rule (no Claude, not cached): credit note, amounts from page 1 (no Subtotal line = split at 18 %), `againstBill` = "ADS" + the original ID;
 the reprint is ignored. The READ_SYSTEM prompt says the same for scans. Test `metaCreditMemo.test.ts`.
 
+**Dates, remove a voucher, read again (5 Dec 2026):** Approve list has a Date column (voucher date, bill date under it when they differ), the pick
+list and voucher cards show the voucher date. The head drawer lists each file's bills (bill no., date, ₹, status; select = the voucher drawer) and
+"Read again" (from the stored original; off when a bill of the file is in an XML / Tally). "Remove voucher" in the voucher drawer = double lock
+(confirm, then type the bill number); refused for a voucher in an XML or sent to Tally.
+
 ## Send to Tally (founder, 5 Dec 2026: "build this but keep it deactivated, I will activate it later")
 The ONLY path in the MIS that writes to Tally: `server/src/connectors/tally/send.ts` (own sender `postVoucher`; every other request still
 goes through the read-only `post()` guard). OFF by default: store `tally/write-switch {enabled}`, turned on / off only by an admin

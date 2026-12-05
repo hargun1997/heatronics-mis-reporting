@@ -108,6 +108,7 @@ function XmlVoucherCard({ v }: { v: XmlVoucher }) {
         <span className="text-xs text-slate-600">No. {v.number || 'Auto'} · {v.date ? dayLabel(v.date) : 'No date'}</span>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-3 py-2 text-xs">
+        <dt className="text-slate-600">Voucher date</dt><dd className="font-medium text-slate-900">{v.date ? dayLabel(v.date) : 'No date'}</dd>
         {v.reference && <><dt className="text-slate-600">Supplier invoice</dt><dd className="font-mono text-slate-900">{v.reference}</dd></>}
         {v.party && <><dt className="text-slate-600">Party A/c name</dt><dd className="truncate text-slate-900">{v.party}</dd></>}
         {v.utr && <><dt className="text-slate-600">UTR</dt><dd className="font-mono text-slate-900">{v.utr}</dd></>}
