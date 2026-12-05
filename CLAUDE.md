@@ -944,6 +944,15 @@ from Krishna, CX) `confirmed: false`: no IVR voucher in the books, party guessed
 0 vouchers), ledger "IVR Charges" to create, TDS to confirm. The 3rd expense task checklist (`closeCalendar.ts`, `CALENDAR_VERSION` 7) and
 the Accounts Handbook (c27 table, each vendor's TDS line, the TDS rule callout) say the same TDS rule as `HEADS`: keep them in step when a head changes.
 
+**Porter always RCM, TDS rate from the ledger, XML history view (5 Dec 2026):** a head with `rcmRate` (Porter GTA) is ALWAYS domestic reverse
+charge in `detectTax`: Porter's invoice prints the 5 % GST we pay on RCM (total = taxable), so no input GST line, party = taxable − TDS; a bill
+that adds GST to its total is flagged. TDS rate follows the TDS ledger (`tdsRuleOfLedger`: 194J (Professional) 10 %, (Technical Services) 2 %):
+a party learned on the Professional ledger gets 10 % (was a flat 2 %); a TDS ledger picked by hand sets the rate; a choice from the TDS list
+drops a hand ledger (`mergeOverride`). The TDS line is a list of Tally's "TDS Payable …" ledgers (`TallyVoucher ledgers`). "XML files
+downloaded" on Expense / Bank / Salary vouchers = `components/accounts/ExportHistory.tsx`: foldable (localStorage `mis.exports.open.<tool>`),
+newest first, a row opens a drawer with every voucher read back from the stored XML (`data/tallySend/xmlVouchers.ts parseTallyXml`: type,
+number, date, reference, party, UTR, Dr / Cr lines, bill refs, narration; search). Tests `xmlVouchers.test.ts`, `expenseVouchers.test.ts`.
+
 ## Send to Tally (founder, 5 Dec 2026: "build this but keep it deactivated, I will activate it later")
 The ONLY path in the MIS that writes to Tally: `server/src/connectors/tally/send.ts` (own sender `postVoucher`; every other request still
 goes through the read-only `post()` guard). OFF by default: store `tally/write-switch {enabled}`, turned on / off only by an admin

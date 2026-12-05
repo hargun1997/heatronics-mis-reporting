@@ -163,6 +163,10 @@ export function mergeOverride(cur: Override | undefined, change: OverrideChange)
   const next: Override = { ...(cur ?? {}) };
   const { ledger, ...rest } = change;
   Object.assign(next, rest);
+  // A TDS choice from the list drops a hand-typed TDS ledger, so the ledger follows the chosen section and rate.
+  if ('tds' in change && !ledger && next.ledgers?.tds) {
+    const l = { ...next.ledgers }; delete l.tds; next.ledgers = Object.keys(l).length ? l : undefined;
+  }
   if (ledger) {
     const l = { ...(next.ledgers ?? {}) };
     if (!ledger.name.trim() || ledger.name.trim() === ledger.suggested) delete l[ledger.key]; else l[ledger.key] = ledger.name.trim();
@@ -182,6 +186,17 @@ export const TDS_CHOICES: { id: string; label: string; tds: { section: string; r
   { id: '194I-2', label: '194I 2% (machine rent)', tds: { section: '194I', rate: 0.02 } },
   { id: '194I-10', label: '194I 10% (building rent)', tds: { section: '194I', rate: 0.1 } },
 ];
+/** Section and rate a TDS ledger stands for (Tally's names): 194J (Technical Services) 2 %, 194J (Professional) 10 %, 194C / 194H 2 %,
+ *  194I by "building" / "machine". null when the name gives no section. `current` keeps its rate when the section is the same. */
+export function tdsRuleOfLedger(name: string | undefined, current?: { section: string; rate: number } | null): { section: string; rate: number } | null {
+  const n = name ?? '';
+  const sec = /\b(19[0-9][A-Z]{0,2})/.exec(n)?.[1];
+  if (!sec) return null;
+  if (sec === '194J') return { section: '194J', rate: /technical/i.test(n) ? 0.02 : /profess|legal/i.test(n) ? 0.1 : current?.section === '194J' ? current.rate : 0.1 };
+  if (sec === '194I') return { section: '194I', rate: /machin|plant|equip/i.test(n) ? 0.02 : /build|land|rent/i.test(n) ? 0.1 : current?.section === '194I' ? current.rate : 0.1 };
+  if (current?.section === sec) return current;
+  return { section: sec, rate: sec === '194Q' ? 0.001 : 0.02 };
+}
 export const tdsChoiceId = (t: { section: string; rate: number } | null) =>
   !t ? 'none' : TDS_CHOICES.find((c) => c.tds && c.tds.section === t.section && Math.abs(c.tds.rate - t.rate) < 1e-9)?.id ?? 'none';
 
@@ -281,6 +296,17 @@ export function detectTax(b: Bill, head: Head): TaxCall {
   }
   if (b.foreign) {
     return { kind: 'rcm-igst', rate: 0.18, why: 'Supplier is outside India. Pay IGST on reverse charge (import of services).', issues };
+  }
+  // A GTA head on reverse charge (Porter, founder 5 Dec 2026: "Porter is with RCM"): never input GST in the voucher. Porter's invoice prints
+  // the GST that we pay on reverse charge, and its total is the taxable value; the books post Freight less TDS only.
+  if (head.rcmRate) {
+    const sameState = !!b.supplierGstin && b.supplierGstin.slice(0, 2) === buyerState;
+    const addsGst = printed > 0 && Math.abs(b.taxable + printed - b.total) <= 1 && Math.abs(b.taxable - b.total) > 1;
+    return {
+      kind: sameState ? 'rcm-cgst-sgst' : 'rcm-igst', rate: head.rcmRate,
+      why: `${head.label} bills are on reverse charge (GTA). No GST in the voucher: we pay ${Math.round(head.rcmRate * 100)}% GST on reverse charge.`,
+      issues: addsGst ? [...issues, 'The bill adds GST to its total, but this supplier is on reverse charge. Check the bill with the supplier.'] : issues,
+    };
   }
   if (!b.supplierGstin) {
     if (b.reverseCharge && printed === 0) return { kind: 'rcm-cgst-sgst', rate: head.rcmRate ?? 0.18, why: 'The bill says GST is payable by us on reverse charge.', issues };
@@ -517,8 +543,10 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   const isAdLedger = (n: string) => /\bads?\b|advert|marketing/i.test(n);
   const adBase = head.tdsOnAds ? r2(split.filter((r) => isAdLedger(r.ledger)).reduce((a, r) => a + r.amount, 0)) : null;
   const defaultTds = isCr || b.paidByCredit || b.foreign || isOidar(b.supplierGstin) || (neverInBooks && !head.tdsOnAds) || adBase === 0 ? null
-    : head.tds ?? (usualInBooks && learnedSection ? { section: learnedSection, rate: 0.02 } : null);
-  const tdsRule = o.tds !== undefined ? o.tds : defaultTds;
+    : head.tds ?? (usualInBooks && learnedSection ? tdsRuleOfLedger(b.learned?.tdsLedger) : null);
+  // A TDS ledger picked by hand sets the section and rate (194J (Professional) = 10 %), unless a TDS choice was made from the list.
+  const handLedger = o.ledgers?.tds;
+  const tdsRule = o.tds !== undefined ? o.tds : handLedger ? (tdsRuleOfLedger(handLedger, defaultTds) ?? defaultTds) : defaultTds;
   // Paise kept, cut down to the paisa (founder, 5 Dec 2026: "keep the paise"; books: Shopflo ₹9,247 × 2 % = ₹184.94, Amazon ADS ₹5,828.12).
   const tdsBase = adBase ?? b.taxable;
   const tdsAmount = (rate: number) => Math.floor(tdsBase * rate * 100 + 1e-6) / 100;

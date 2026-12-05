@@ -296,7 +296,7 @@ function VoucherDrawer({ v, left, ledgers, voucherTypes, onClose, onAccept, onUn
         )}
         <section>
           <h3 className="mb-2 text-sm font-semibold text-slate-900">Voucher as Tally will show it</h3>
-          <TallyVoucher v={v} edit voucherTypes={voucherTypes}
+          <TallyVoucher v={v} ledgers={ledgers} edit voucherTypes={voucherTypes}
             onChange={(c) => onOverride(b.id, c)} onReset={() => onOverride(b.id, null)} />
           <datalist id="ev-ledgers">{ledgers.map((n) => <option key={n} value={n} />)}</datalist>
           <p className="mt-2 text-xs text-slate-600">
