@@ -42,6 +42,8 @@ export interface Head {
   oneLedger?: boolean;
   /** TDS the platform pays back: Dr this receivable, the party keeps the full bill (Amazon ADS bills: "TDS (Amazon)", Tally export 5 Dec 2026). */
   tdsRecover?: string;
+  /** TDS only on the ad lines of the bill (founder, 5 Dec 2026: marketplace commission and fees carry no TDS under 194-O; ads do). */
+  tdsOnAds?: boolean;
   confirmed: boolean;
 }
 
@@ -49,7 +51,7 @@ export interface Head {
 // They are only a first guess: a name is matched to the Tally masters (`resolveLedger`), and the party's own past vouchers win.
 export const HEADS: Head[] = [
   { id: 'amazon', tdsRecover: 'TDS (Amazon)', label: 'Amazon', files: 'Fee and Ads invoices', partyLedger: 'Amazon Expenses (Creditors)', expenseLedger: 'Amazon Fees (Generic)', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
-  { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller Account', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', confirmed: true },
+  { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller Account', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, tdsOnAds: true, confirmed: true },
   { id: 'blinkit', label: 'Blinkit', files: 'Ads and service tax invoices (PDF). Payout Excel files are not bills', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Advertising', settle: 'creditor', confirmed: true },
   { id: 'meta', label: 'Meta ads', files: 'Monthly ad invoices', partyLedger: 'Facebook India Online Services Private Limited', expenseLedger: 'Meta Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, oneLedger: true, confirmed: true },
   { id: 'google', label: 'Google ads', files: 'Monthly ad invoices', partyLedger: 'Google India Pvt Ltd', expenseLedger: 'Google Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, oneLedger: true, confirmed: true },
@@ -482,11 +484,15 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   const neverInBooks = !!seen && seen.with === 0 && seen.of >= (b.learned?.basis === 'series' ? 1 : 2);
   const usualInBooks = !!seen && seen.with > 0 && seen.with * 2 >= seen.of;
   const learnedSection = sectionOf(b.learned?.tdsLedger);
-  const defaultTds = isCr || b.paidByCredit || b.foreign || isOidar(b.supplierGstin) || neverInBooks ? null
+  // Ads-only heads (Flipkart): the base is the ad lines; a bill with none carries no TDS. The books never deducted, so learning is ignored.
+  const isAdLedger = (n: string) => /\bads?\b|advert|marketing/i.test(n);
+  const adBase = head.tdsOnAds ? r2(split.filter((r) => isAdLedger(r.ledger)).reduce((a, r) => a + r.amount, 0)) : null;
+  const defaultTds = isCr || b.paidByCredit || b.foreign || isOidar(b.supplierGstin) || (neverInBooks && !head.tdsOnAds) || adBase === 0 ? null
     : head.tds ?? (usualInBooks && learnedSection ? { section: learnedSection, rate: 0.02 } : null);
   const tdsRule = o.tds !== undefined ? o.tds : defaultTds;
-  // Whole rupee, as the books; a TDS the platform pays back (Amazon ADS) keeps its paise, cut down (₹2,91,406.27 × 2 % = ₹5,828.12 in the books).
-  const tdsAmount = (rate: number) => (head.tdsRecover ? Math.floor(b.taxable * rate * 100 + 1e-6) / 100 : Math.round(b.taxable * rate));
+  // Paise kept, cut down to the paisa (founder, 5 Dec 2026: "keep the paise"; books: Shopflo ₹9,247 × 2 % = ₹184.94, Amazon ADS ₹5,828.12).
+  const tdsBase = adBase ?? b.taxable;
+  const tdsAmount = (rate: number) => Math.floor(tdsBase * rate * 100 + 1e-6) / 100;
   const tds = tdsRule ? { ...tdsRule, amount: tdsAmount(tdsRule.rate) } : null;
   if (tds) add('Cr', 'tds', 'tds', (o.tds === undefined ? b.learned?.tdsLedger : undefined) ?? t?.tds[tds.section] ?? `TDS Payable ${tds.section}`, tds.amount);
   // Amazon ADS bills: Amazon pays the TDS back, so the books debit "TDS (Amazon)" and the party keeps the full bill.
