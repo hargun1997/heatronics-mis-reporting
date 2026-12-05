@@ -298,3 +298,10 @@ test('ad invoices: every campaign line goes on the one ad ledger (no "No past le
   assert.ok(dr.every((l) => l.ledger === dr[0].ledger), 'one expense ledger');
   assert.ok(!v.issues.some((i) => /No past ledger fits/.test(i)));
 });
+
+test('no invoice number = not booked; typing the number brings the voucher back', () => {
+  const v = buildVoucher(bill({ id: 'n1', billNo: '' }));
+  assert.equal(v.status, 'skip');
+  assert.match(v.issues[0], /No invoice number/);
+  assert.notEqual(buildVoucher(bill({ id: 'n1', billNo: 'INV-9' })).status, 'skip');
+});

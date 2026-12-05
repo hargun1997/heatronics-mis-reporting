@@ -396,7 +396,6 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   const t = opts.ctx?.tax;
   const known = opts.ctx?.known && opts.ctx.known.size ? opts.ctx.known : null;
   const issues = [...tax.issues];
-  if (!b.billNo) issues.push('The bill number is not read. Type it from the bill.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date)) issues.push('The bill date is not read. Type it from the bill.');
   if (b.confidence < 0.8) issues.push('The reader is not sure of some values. Compare them with the bill.');
   if (b.notes && b.confidence < 0.9) issues.push(`Reader note: ${b.notes}`);
@@ -510,7 +509,10 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   if (!rightFamily(vType, credit)) issues.push(`The voucher type "${vType}" is not a ${credit ? 'Debit Note' : 'purchase'} type. A ${credit ? 'credit note' : 'bill'} must be a ${credit ? 'Debit Note' : 'Purchase-Expense'} voucher.`);
 
   if (b.paidByCredit) issues.unshift('Paid in full by advertising credit: no money paid. Not booked.');
-  const status: VoucherStatus = b.exportedIn ? 'exported' : opts.duplicateOf || b.paidByCredit ? 'skip'
+  // Founder, 5 Dec 2026: a paper with no invoice number is not booked. If the reader missed the number, type it: the voucher comes back.
+  const noInvoice = !b.billNo?.trim();
+  if (noInvoice && !b.paidByCredit) issues.unshift('No invoice number: not booked. If the bill has one, type it in Bill no.');
+  const status: VoucherStatus = b.exportedIn ? 'exported' : opts.duplicateOf || b.paidByCredit || noInvoice ? 'skip'
     : opts.ambiguous || b.confidence < 0.9 ? 'ambiguous' : issues.length ? 'check' : 'review';
   return {
     id: b.id,
