@@ -44,6 +44,8 @@ export interface Head {
   tdsRecover?: string;
   /** TDS only on the ad lines of the bill (founder, 5 Dec 2026: marketplace commission and fees carry no TDS under 194-O; ads do). */
   tdsOnAds?: boolean;
+  /** Other expense ledgers of this head a fee line may go to, though the party's past bills never used them (BiteSpeed plan lines). */
+  extraLedgers?: string[];
   confirmed: boolean;
 }
 
@@ -61,6 +63,12 @@ export const HEADS: Head[] = [
   { id: 'delhivery', label: 'Delhivery', files: 'Freight invoices', partyLedger: 'Delhivery Limited', expenseLedger: 'Warranty Shipping - DelhiveryOne', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'porter', label: 'Porter', files: 'Monthly tax invoice', partyLedger: 'Porter', expenseLedger: 'Freight Inward - Porter/Transport', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, rcmRate: 0.05, confirmed: true },
   { id: 'shopflo', label: 'Shopflo', files: 'Monthly invoice', partyLedger: 'SHOPFLO TECHNOLOGIES PVT LTD', expenseLedger: 'Checkout Fee - Shopflo', settle: 'creditor', tds: { section: '194J', rate: 0.02 }, confirmed: true },
+  // BiteSpeed (WhatsApp marketing; books Apr–Nov 2026): Purchase-Expense, Dr Bitespeed Communication Charges + IGST 18 %, TDS 194J 2 %,
+  // Cr the bill-wise party "Actartly Technology Pvt. Ltd. (Bite Speed)" (Karnataka). Plan / subscription lines → "Bitespeed Subscription".
+  { id: 'bitespeed', label: 'BiteSpeed', files: 'Invoice and Billing Breakdown (WhatsApp credits, plan)', partyLedger: 'Actartly Technology Pvt. Ltd. (Bite Speed)', expenseLedger: 'Bitespeed Communication Charges', extraLedgers: ['Bitespeed Subscription'], settle: 'creditor', tds: { section: '194J', rate: 0.02 }, confirmed: true },
+  // IVR (customer calls; founder 5 Dec 2026: "IVR solutions invoices … take from Krishna"). NOT in the books yet: party = the telecom
+  // creditor made in Tally (Cityline, 0 vouchers), expense ledger to create; TDS section for the CA. confirmed: false until a first bill.
+  { id: 'ivr', label: 'IVR', files: 'Monthly IVR invoice (Krishna, CX, sends it)', partyLedger: 'Cityline Telecommunications Private Limited', expenseLedger: 'IVR Charges', settle: 'creditor', tds: { section: '194J', rate: 0.02 }, confirmed: false },
   { id: 'other', label: 'Other bills', files: 'Any other expense bill', partyLedger: 'Read from the bill', expenseLedger: 'Picked from past vouchers', settle: 'creditor', confirmed: false },
 ];
 /** The 'Other bills' head has no expense ledger of its own: the party's past vouchers give it, else a person picks it. */
@@ -348,7 +356,9 @@ export function splitItems(b: Bill, main: string, known?: Set<string>): { ledger
   // The party's ledgers (this kind of bill first, then its other ledgers, then the other ledgers of the same groups), else the known
   // ledgers named for the head.
   const learned = (b.learned?.expenseLedgers ?? []).map((x) => x.ledger);
-  const pool = learned.length ? learned : [...(known ?? [])].filter((n) => new RegExp(b.headId, 'i').test(n) && wordsOf(n).size);
+  const extra = (headById(b.headId).extraLedgers ?? []).filter((n) => !known?.size || known.has(n));
+  const base = learned.length ? learned : [...(known ?? [])].filter((n) => new RegExp(b.headId, 'i').test(n) && wordsOf(n).size);
+  const pool = [...new Set([...base, ...extra])];
   const out = new Map<string, { ledger: string; amount: number; unmatched: string[] }>();
   for (const it of items) {
     const w = [...wordsOf(it.description)];

@@ -374,3 +374,15 @@ test('Flipkart: 194C 2 % on the ad lines only; commission and fixed fee carry no
     items: [{ description: 'Fixed Fee', amount: 124 }, { description: 'Commission Fee', amount: 331.92 }] }));
   assert.equal(feesOnly.tds, null);
 });
+
+test('BiteSpeed head = the books: Actartly party, Communication Charges, 194J 2 % with paise; plan line → Bitespeed Subscription', () => {
+  const h = headById('bitespeed');
+  assert.equal(h.partyLedger, 'Actartly Technology Pvt. Ltd. (Bite Speed)');
+  assert.deepEqual(h.tds, { section: '194J', rate: 0.02 });
+  const learned = { partyLedger: 'Actartly Technology Pvt. Ltd. (Bite Speed)', partyHow: 'gstin', pastVouchers: 12, expenseLedgers: [{ ledger: 'Bitespeed Communication Charges', count: 12 }] } as never;
+  const v = buildVoucher(bill({ headId: 'bitespeed', supplier: 'Actartly Technology Private Limited', supplierGstin: '29AAQCA9394N1ZG', taxable: 5000, igst: 900, total: 5900, learned }));
+  assert.equal(v.tds?.amount, 100);
+  const rows = splitItems(bill({ headId: 'bitespeed', taxable: 7000, learned,
+    items: [{ description: 'WhatsApp conversation credits', amount: 5000 }, { description: 'Growth plan subscription', amount: 2000 }] }), 'Bitespeed Communication Charges');
+  assert.deepEqual(Object.fromEntries(rows.map((r) => [r.ledger, r.amount])), { 'Bitespeed Communication Charges': 5000, 'Bitespeed Subscription': 2000 });
+});

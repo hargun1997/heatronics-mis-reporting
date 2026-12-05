@@ -895,7 +895,7 @@ Current Assets → TCS Receivable (Amazon) · TDS Receivable → TDS (Amazon) ·
     <tr><td>Amazon collects on our sales</td><td>GST TCS (sec 52)</td><td>Amazon TDS-TCS voucher</td><td><code>TCS-IGST/CGST/SGST (Amazon)</code></td></tr>
   </table></div>
   <div class="callout warn"><b>One ledger, two kinds of credit:</b> <code>TDS (Amazon)</code> (₹77,802) holds both the 194-O credit (claimed via 26AS) and the ads TDS Amazon must refund. A separate <code>TDS Receivable - 194C (Ads)</code> ledger already exists. Use it for the ads part, so each balance can be reconciled on its own.</div>
-  <p><b>Amazon refund of ads TDS:</b> file 26Q on time → upload Form 16A on Seller Central → Amazon credits it in a later settlement → clear <code>TDS Receivable - 194C (Ads)</code>.</p>
+  <p><b>Amazon refund of ads TDS:</b> file 26Q on time → upload Form 16A on Seller Central → Amazon credits it in a later settlement → clear <code>TDS Receivable - 194C (Ads)</code>. Today the books and the expense voucher tool debit <code>TDS (Amazon)</code> on each Ads bill; when the separate ledger is made in Tally, tell Hargun so the tool changes with it.</p>
 </section>
 
 <!-- 9 -->
@@ -1208,20 +1208,21 @@ Current Assets → TCS Receivable (Amazon) · TDS Receivable → TDS (Amazon) ·
     <div class="step"><div class="no">3</div><div class="body"><h4>GST</h4>
       <p>Every bill booked today is a domestic GST invoice: take the GST on it as input credit. Meta (<code>Facebook India Online Services Private Limited</code>) and Google Ads (<code>Google India Pvt Ltd</code>) bill from Indian entities. Shopify and Claude (Anthropic) are not booked for now.</p>
     </div></div>
-    <div class="callout warn"><b class="k">For the CA: TDS section on ads.</b> The master sets <b>194J</b> as the TDS category on the Google Ads, Meta, Bitespeed and Shopflo ledgers. Advertising contracts usually fall under <b>194C</b>. Which section is right is <span class="pill warn">to confirm with the CA</span> before the next 26Q.</div>
+    <div class="callout"><b class="k">TDS rule (founder, 5 Dec 2026; same rule in the expense voucher tool).</b> Ads and services billed to us: deduct TDS (194C 2 % ads, freight; 194H 2 % Snapmint, Easebuzz; 194J 2 % Shopflo, BiteSpeed). Marketplace commission and fees (Amazon fee bills, Flipkart commission and fixed fee): no TDS, because the marketplace deducts 194-O TDS on our sales. Blinkit fee bills: no TDS (as the books). Credit notes: no TDS. Every TDS keeps the paise (₹9,247 × 2 % = ₹184.94). <span class="pill warn">CA to confirm once</span> (the Income-tax Act 2025 renumbers the sections).</div>
     <h4>All vendors at a glance</h4>
     <div class="tw"><table>
       <tr><th>Vendor · download</th><th>Credit (party / control)</th><th>Debit (expense)</th><th>GST</th><th>TDS</th><th>Still open</th></tr>
-      <tr><td><a href="#c27-shopflo">Shopflo</a><br><a href="https://dashboard.shopflo.com/billing#invoices" target="_blank" rel="noopener">Invoices ↗</a></td><td><code>SHOPFLO TECHNOLOGIES PVT LTD</code></td><td><code>Checkout Fee - Shopflo</code></td><td>Domestic input</td><td>194J in master (CA: 194C?)</td><td>TDS section</td></tr>
-      <tr><td><a href="#c27-shiprocket">Shiprocket</a><br><a href="https://app.shiprocket.in/seller/bills/invoices" target="_blank" rel="noopener">Bills ↗</a></td><td><code>ShipRocket Collection</code></td><td>Shiprocket fee ledgers (10)</td><td>IGST Input - 18%</td><td>194C</td><td>—</td></tr>
-      <tr><td><a href="#c27-easebuzz">Easebuzz</a><br><a href="https://dashboard.easebuzz.in/payouts/invoices" target="_blank" rel="noopener">Settlement Invoices ↗</a></td><td><code>Easebuzz Collection A/c</code></td><td><code>PG Transaction Fee - Easebuzz</code>, <code>Refund Processing Fee - Easebuzz</code></td><td>IGST Input - 18%</td><td>None (no-TDS in master)</td><td>—</td></tr>
-      <tr><td><a href="#c27-snapmint">Snapmint</a><br><a href="https://emis.snapmint.com/merchants/monthly_invoices" target="_blank" rel="noopener">Monthly Invoices ↗</a></td><td><code>Snapmint Collection</code></td><td><code>BNPL Processing Fee - Snapmint</code></td><td>IGST Input - 18%</td><td>194H</td><td>—</td></tr>
-      <tr><td><a href="#c27-amazon">Amazon</a><br><a href="https://sellercentral.amazon.in/tax/seller-fee-invoices" target="_blank" rel="noopener">Seller Fee Invoices ↗</a></td><td><code>Amazon Expenses (Creditors)</code></td><td>Amazon fee ledgers by invoice type, <code>Amazon Ads</code></td><td>IGST Input - 18%, per Heatronics GSTIN</td><td>Ads 194C; TDS/TCS on sales via settlement</td><td>How Tally picks the GSTIN</td></tr>
-      <tr><td><a href="#c27-blinkit">Blinkit</a><br><a href="https://seller.blinkit.com/dashboard/billing?billing=invoices" target="_blank" rel="noopener">Billing → Invoices ↗</a></td><td><code>Blink Commerce Private Limited (&lt;state&gt;)</code></td><td>Blinkit Channel Fees ledgers</td><td>GST input per invoice</td><td>Deduct TDS (section with CA)</td><td>TDS section (CA)</td></tr>
-      <tr><td><a href="#c27-flipkart">Flipkart</a><br><a href="https://seller.flipkart.com/index.html#dashboard/metrics/report-centre" target="_blank" rel="noopener">Report centre ↗</a></td><td><code>Flipkart Seller Account</code></td><td>Flipkart Channel Fees ledgers</td><td>GST input per invoice</td><td>Deduct TDS (section with CA)</td><td>TDS section (CA)</td></tr>
-      <tr><td><a href="#c27-facebook">Facebook (Meta)</a><br><a href="https://business.facebook.com/latest/billing_hub/payment_activity?business_id=488618164122715&amp;asset_id=2294012640954204&amp;payment_account_id=2294012640954204" target="_blank" rel="noopener">Payment activity ↗</a></td><td><code>Facebook India Online Services Private Limited</code></td><td><code>Meta Ads (Direct)</code></td><td>Domestic input</td><td>194J in master (CA: 194C?)</td><td>TDS section</td></tr>
-      <tr><td><a href="#c27-google">Google Ads</a><br><a href="https://ads.google.com/aw/billing/documents?ocid=1525533322" target="_blank" rel="noopener">Billing → Documents ↗</a></td><td><code>Google India Pvt Ltd</code></td><td><code>Google Ads (Direct)</code></td><td>Domestic input</td><td>194J in master (CA: 194C?)</td><td>TDS section</td></tr>
-      <tr><td><a href="#c27-bitespeed">Bitespeed</a><br><a href="https://marketing.bitespeed.co/settings" target="_blank" rel="noopener">Settings → Billing ↗</a></td><td><code>Actartly Technology Pvt. Ltd. (Bite Speed)</code></td><td><code>Bitespeed Communication Charges</code></td><td>Domestic input</td><td>194J in master</td><td>—</td></tr>
+      <tr><td><a href="#c27-shopflo">Shopflo</a><br><a href="https://dashboard.shopflo.com/billing#invoices" target="_blank" rel="noopener">Invoices ↗</a></td><td><code>SHOPFLO TECHNOLOGIES PVT LTD</code></td><td><code>Checkout Fee - Shopflo</code></td><td>Domestic input</td><td>194J 2 % (as the books)</td><td>TDS section</td></tr>
+      <tr><td><a href="#c27-shiprocket">Shiprocket</a><br><a href="https://app.shiprocket.in/seller/bills/invoices" target="_blank" rel="noopener">Bills ↗</a></td><td><code>ShipRocket Collection</code></td><td>Shiprocket fee ledgers (10)</td><td>IGST Input - 18%</td><td>194C 2 %; credit notes none</td><td>—</td></tr>
+      <tr><td><a href="#c27-easebuzz">Easebuzz</a><br><a href="https://dashboard.easebuzz.in/payouts/invoices" target="_blank" rel="noopener">Settlement Invoices ↗</a></td><td><code>Easebuzz Collection A/c</code></td><td><code>PG Transaction Fee - Easebuzz</code>, <code>Refund Processing Fee - Easebuzz</code></td><td>IGST Input - 18%</td><td>194H 2 % on the monthly invoice (as the books, 31 Oct 2026)</td><td>—</td></tr>
+      <tr><td><a href="#c27-snapmint">Snapmint</a><br><a href="https://emis.snapmint.com/merchants/monthly_invoices" target="_blank" rel="noopener">Monthly Invoices ↗</a></td><td><code>Snapmint Collection</code></td><td><code>BNPL Processing Fee - Snapmint</code></td><td>IGST Input - 18%</td><td>194H 2 %</td><td>—</td></tr>
+      <tr><td><a href="#c27-amazon">Amazon</a><br><a href="https://sellercentral.amazon.in/tax/seller-fee-invoices" target="_blank" rel="noopener">Seller Fee Invoices ↗</a></td><td><code>Amazon Expenses (Creditors)</code></td><td>Amazon fee ledgers by invoice type, <code>Amazon Ads</code></td><td>IGST Input - 18%, per Heatronics GSTIN</td><td>Fee bills: none. Ads bills: 194C 2 % + Dr <code>TDS (Amazon)</code></td><td>How Tally picks the GSTIN</td></tr>
+      <tr><td><a href="#c27-blinkit">Blinkit</a><br><a href="https://seller.blinkit.com/dashboard/billing?billing=invoices" target="_blank" rel="noopener">Billing → Invoices ↗</a></td><td><code>Blink Commerce Private Limited (&lt;state&gt;)</code></td><td>Blinkit Channel Fees ledgers</td><td>GST input per invoice</td><td>None (as the books)</td><td>TDS section (CA)</td></tr>
+      <tr><td><a href="#c27-flipkart">Flipkart</a><br><a href="https://seller.flipkart.com/index.html#dashboard/metrics/report-centre" target="_blank" rel="noopener">Report centre ↗</a></td><td><code>Flipkart Seller Account</code></td><td>Flipkart Channel Fees ledgers</td><td>GST input per invoice</td><td>194C 2 % on the Ad Services line only; commission and fees none (194-O)</td><td>TDS section (CA)</td></tr>
+      <tr><td><a href="#c27-facebook">Facebook (Meta)</a><br><a href="https://business.facebook.com/latest/billing_hub/payment_activity?business_id=488618164122715&amp;asset_id=2294012640954204&amp;payment_account_id=2294012640954204" target="_blank" rel="noopener">Payment activity ↗</a></td><td><code>Facebook India Online Services Private Limited</code></td><td><code>Meta Ads (Direct)</code></td><td>Domestic input</td><td>194C 2 % (as the books); debit notes none</td><td>TDS section</td></tr>
+      <tr><td><a href="#c27-google">Google Ads</a><br><a href="https://ads.google.com/aw/billing/documents?ocid=1525533322" target="_blank" rel="noopener">Billing → Documents ↗</a></td><td><code>Google India Pvt Ltd</code></td><td><code>Google Ads (Direct)</code></td><td>Domestic input</td><td>194C 2 % (as the books)</td><td>TDS section</td></tr>
+      <tr><td><a href="#c27-bitespeed">Bitespeed</a><br><a href="https://marketing.bitespeed.co/settings" target="_blank" rel="noopener">Settings → Billing ↗</a></td><td><code>Actartly Technology Pvt. Ltd. (Bite Speed)</code></td><td><code>Bitespeed Communication Charges</code></td><td>Domestic input</td><td>194J 2 % (as the books)</td><td>—</td></tr>
+      <tr><td>IVR</td><td>To confirm (Cityline Telecommunications Private Limited?)</td><td>To create (<code>IVR Charges</code>?)</td><td>From the invoice</td><td>194J 2 % (CA to confirm)</td><td>Invoice from Krishna (CX) every month; party and ledger</td></tr>
       <tr><td><a href="#c27-digistex">Digistex</a></td><td><code>Digistex4u</code></td><td><code>Media Buying Agency - Google/FB</code></td><td>GST input per invoice</td><td>Deduct TDS (section with CA)</td><td>Link, screenshot</td></tr>
       <tr><td><a href="#c27-shopify">Shopify</a></td><td colspan="5">Not in scope for now: not booked, Hargun to decide later.</td></tr>
       <tr><td><a href="#c27-claude">Claude (Anthropic)</a></td><td colspan="5">Not in scope for now: not booked, Hargun to decide later.</td></tr>
@@ -1236,7 +1237,7 @@ Current Assets → TCS Receivable (Amazon) · TDS Receivable → TDS (Amazon) ·
       <div><dt>Ledgers</dt><dd><span class="pill ok">From the books</span> Dr <code>Checkout Fee - Shopflo</code> (in use; <code>Shopflo Annual Plan</code> exists but is unused). Cr party <code>SHOPFLO TECHNOLOGIES PVT LTD</code> (Company - Resident, TDS on).</dd></div>
       <div><dt>Voucher</dt><dd>Purchase-Expense</dd></div>
       <div><dt>GST</dt><dd>Domestic input, from the GSTIN on the invoice.</dd></div>
-      <div><dt>TDS</dt><dd><span class="pill ok">From the books</span> TDS category 194J in the master. 194J vs 194C: <span class="pill warn">to confirm with the CA</span></dd></div>
+      <div><dt>TDS</dt><dd><span class="pill ok">From the books</span> <code>TDS Payable - 194J (Professional)</code> 2 %, paise kept (₹9,247 → ₹184.94).</dd></div>
     </dl>
     <h4>Steps</h4>
     <ol><li>Open <a href="https://dashboard.shopflo.com/billing#invoices" target="_blank" rel="noopener">Billing → Invoices</a>. In Billing History, click <b>View</b> on last month's invoice and download the PDF.</li><li>Purchase-Expense: Dr <code>Checkout Fee - Shopflo</code> + GST input, Cr the TDS payable ledger, Cr <code>SHOPFLO TECHNOLOGIES PVT LTD</code> with the balance.</li><li>Narration: invoice number and billing period.</li></ol>
@@ -1268,7 +1269,7 @@ Current Assets → TCS Receivable (Amazon) · TDS Receivable → TDS (Amazon) ·
       <div><dt>Ledgers</dt><dd><span class="pill ok">From the books</span> Cr <code>Easebuzz Collection A/c</code>. Dr <code>PG Transaction Fee - Easebuzz</code>, <code>Refund Processing Fee - Easebuzz</code>.</dd></div>
       <div><dt>Voucher</dt><dd>Purchase-Expense</dd></div>
       <div><dt>GST</dt><dd><code>IGST Input - 18%</code></dd></div>
-      <div><dt>TDS</dt><dd><span class="pill ok">From the books</span> None: the ledger is set no-TDS in the master.</dd></div>
+      <div><dt>TDS</dt><dd><span class="pill ok">From the books</span> <code>TDS Payable - 194H (Commission)</code> 2 % on the monthly invoice (31 Oct 2026 bill: ₹15 on ₹730.79). The daily fees in the plugin settlement carry none.</dd></div>
     </dl>
     <div class="callout bad"><b class="k">Don't count the fee twice.</b> The daily Easebuzz settlement Journal from the plugin (D2) already books the PG fee on every payout to <code>PG Transaction Fee - Easebuzz</code>. The monthly invoice is booked as Purchase-Expense too. Before booking it, reconcile the invoice against the fees already booked in the month and tell Hargun the difference. Book only what isn't already there, as he decides.</div>
     <h4>Steps</h4>
@@ -1300,7 +1301,7 @@ Current Assets → TCS Receivable (Amazon) · TDS Receivable → TDS (Amazon) ·
       <div><dt>Ledgers</dt><dd><span class="pill ok">From the books</span> Cr <code>Amazon Expenses (Creditors)</code>. Dr by invoice type (table below).</dd></div>
       <div><dt>Vouchers</dt><dd>Purchase-Expense for invoices; Debit Note for credit notes; <i>Amazon Commission</i> (posted by the plugin); Journal for the monthly JV (chapter 6).</dd></div>
       <div><dt>GST</dt><dd><code>IGST Input - 18%</code>, booked under the GSTIN the invoice is raised on (below).</dd></div>
-      <div><dt>TDS / TCS</dt><dd><span class="pill ok">From the books</span> Deducted by Amazon on our sales: <code>TDS (Amazon)</code> (TDS Receivable). GST TCS: <code>TCS-CGST (Amazon)</code>, <code>TCS-SGST (Amazon)</code>, <code>TCS-IGST (Amazon)</code> (TCS Receivable). Ads TDS: Cr <code>TDS Payable - 194C (Contractors)</code>, recoverable side <code>TDS Receivable - 194C (Ads)</code> (chapter 8).</dd></div>
+      <div><dt>TDS / TCS</dt><dd><span class="pill ok">From the books</span> Deducted by Amazon on our sales: <code>TDS (Amazon)</code> (TDS Receivable). GST TCS: <code>TCS-CGST (Amazon)</code>, <code>TCS-SGST (Amazon)</code>, <code>TCS-IGST (Amazon)</code> (TCS Receivable). Ads bills (ADS- series): Cr <code>TDS Payable - 194C (Contractors)</code> 2 %, Dr <code>TDS (Amazon)</code> for the same amount (Amazon pays it back), party keeps the full bill (Tally export, 5 Dec 2026). Fee bills (KA- / HR- / UP- series): no TDS.</dd></div>
     </dl>
     <h4>Which invoice goes to which ledger</h4>
     <div class="tw"><table>
@@ -1319,7 +1320,7 @@ Current Assets → TCS Receivable (Amazon) · TDS Receivable → TDS (Amazon) ·
       <div class="je"><h4>Product Ads invoice<span>Purchase-Expense</span></h4>
         <div class="ln d"><span class="s">Dr</span><span class="nm">Amazon Ads</span><span class="a">taxable</span></div>
         <div class="ln d"><span class="s">Dr</span><span class="nm">IGST Input - 18%</span><span class="a">GST</span></div>
-        <div class="ln d"><span class="s">Dr</span><span class="nm">TDS Receivable - 194C (Ads)</span><span class="a">TDS</span></div>
+        <div class="ln d"><span class="s">Dr</span><span class="nm">TDS (Amazon)</span><span class="a">TDS</span></div>
         <div class="ln c"><span class="s">Cr</span><span class="nm">TDS Payable - 194C (Contractors)</span><span class="a">TDS</span></div>
         <div class="ln c"><span class="s">Cr</span><span class="nm">Amazon Expenses (Creditors)</span><span class="a">gross</span></div></div>
     </div>
@@ -1334,7 +1335,7 @@ Current Assets → TCS Receivable (Amazon) · TDS Receivable → TDS (Amazon) ·
       <div><dt>Ledgers</dt><dd><span class="pill ok">From the books</span> Dr <code>Meta Ads (Direct)</code> (₹37.6 L booked in FY 26-27 to date). Cr party <code>Facebook India Online Services Private Limited</code>.</dd></div>
       <div><dt>Voucher</dt><dd>Purchase-Expense</dd></div>
       <div><dt>GST</dt><dd><span class="pill ok">From the books</span> Domestic: billed by the Indian entity with GST, so input credit.</dd></div>
-      <div><dt>TDS</dt><dd>194J is set in the master; advertising is usually 194C. <span class="pill warn">to confirm with the CA</span></dd></div>
+      <div><dt>TDS</dt><dd><span class="pill ok">From the books</span> <code>TDS Payable - 194C (Contractors)</code> 2 %, paise kept. Credit memos (Debit Note): no TDS.</dd></div>
     </dl>
     <h4>Steps</h4>
     <ol><li>Open <a href="https://business.facebook.com/latest/billing_hub/payment_activity?business_id=488618164122715&amp;asset_id=2294012640954204&amp;payment_account_id=2294012640954204" target="_blank" rel="noopener">Payment activity</a> → <b>Ad accounts</b> → Heatronics_Ads.</li><li>Filter <b>Payment status = Paid</b> and set the date range to last month.</li><li>Download the VAT invoice (download icon under Action) for <b>every</b> paid transaction.</li><li>Purchase-Expense: Dr <code>Meta Ads (Direct)</code> + GST input, Cr TDS payable, Cr <code>Facebook India Online Services Private Limited</code>.</li><li>The bank payment then clears the party ledger.</li></ol>
@@ -1347,7 +1348,7 @@ Current Assets → TCS Receivable (Amazon) · TDS Receivable → TDS (Amazon) ·
       <div><dt>Ledgers</dt><dd><span class="pill ok">From the books</span> Dr <code>Google Ads (Direct)</code> (₹19.6 L to date). Cr party <code>Google India Pvt Ltd</code>. Agency-run spend sits in <code>Media Buying Agency - Google/FB</code> (₹6.3 L), see Digistex.</dd></div>
       <div><dt>Voucher</dt><dd>Purchase-Expense</dd></div>
       <div><dt>GST</dt><dd><span class="pill ok">From the books</span> Domestic: billed by Google India with GST.</dd></div>
-      <div><dt>TDS</dt><dd>194J is set in the master; advertising is usually 194C. <span class="pill warn">to confirm with the CA</span></dd></div>
+      <div><dt>TDS</dt><dd><span class="pill ok">From the books</span> <code>TDS Payable - 194C (Contractors)</code> 2 %, paise kept.</dd></div>
     </dl>
     <h4>Steps</h4>
     <ol><li>Open <a href="https://ads.google.com/aw/billing/documents?ocid=1525533322" target="_blank" rel="noopener">Billing → Documents</a> → <b>Tax and statutory documents</b>, filter Document type: Invoice, and download last month's invoice.</li><li>Purchase-Expense: Dr <code>Google Ads (Direct)</code> + GST input, Cr TDS payable, Cr <code>Google India Pvt Ltd</code>.</li></ol>
@@ -1360,7 +1361,7 @@ Current Assets → TCS Receivable (Amazon) · TDS Receivable → TDS (Amazon) ·
       <div><dt>Ledgers</dt><dd><span class="pill ok">From the books</span> Dr <code>Bitespeed Communication Charges</code> (in use, ₹1.58 L; <code>Bitespeed Subscription</code> exists but is unused). Cr party <code>Actartly Technology Pvt. Ltd. (Bite Speed)</code>.</dd></div>
       <div><dt>Voucher</dt><dd>Purchase-Expense</dd></div>
       <div><dt>GST</dt><dd>Domestic input, from the invoice GSTIN.</dd></div>
-      <div><dt>TDS</dt><dd><span class="pill ok">From the books</span> TDS category 194J in the master.</dd></div>
+      <div><dt>TDS</dt><dd><span class="pill ok">From the books</span> <code>TDS Payable - 194J (Professional)</code> 2 %, paise kept. Plan / subscription lines go to <code>Bitespeed Subscription</code>.</dd></div>
     </dl>
     <h4>Steps</h4>
     <ol><li>Open <a href="https://marketing.bitespeed.co/settings" target="_blank" rel="noopener">Settings</a> → <b>Billing</b> → <b>Payment History</b>.</li><li>For each row of the month (billing month and wallet top-ups), download the <b>Invoice</b> and the <b>Billing Breakdown</b>. Don't go by the ₹0 in the Amount column.</li><li>Purchase-Expense on the actual charges: Dr <code>Bitespeed Communication Charges</code> + GST input, Cr TDS payable (194J), Cr <code>Actartly Technology Pvt. Ltd. (Bite Speed)</code>.</li></ol>
@@ -1386,7 +1387,7 @@ Current Assets → TCS Receivable (Amazon) · TDS Receivable → TDS (Amazon) ·
       <div><dt>Ledgers</dt><dd><span class="pill ok">From the books</span> Cr the party ledger for the invoice's state: <code>Blink Commerce Private Limited (&lt;state&gt;)</code>. Tally has Chandigarh, Chhatisgarh, Delhi, Gujrat, Haryana, Jharkhand, Karnataka, Maharashtra, Tamilnadu, Telangana, Uttar Pradesh and West Bengal. Dr the fee ledger (group <i>Blinkit Channel Fees</i>, table below).</dd></div>
       <div><dt>Vouchers</dt><dd>Purchase-Expense for fee invoices and debit notes; Debit Note voucher for Blinkit credit notes, against the same state party.</dd></div>
       <div><dt>GST</dt><dd>GST input as charged on the invoice (UP invoice → CGST + SGST; other states → IGST).</dd></div>
-      <div><dt>TDS</dt><dd><b>Deduct TDS</b> on Blinkit fees. The exact section (194H is typical on commission) stays with the CA, alongside the 194J / 194C question in the overview.</dd></div>
+      <div><dt>TDS</dt><dd><span class="pill ok">From the books</span> No TDS on Blinkit fee bills (Tally export, 5 Dec 2026).</dd></div>
     </dl>
     <div class="tw"><table>
       <tr><th>Invoice type / charge</th><th>Dr ledger</th></tr>
@@ -1410,10 +1411,10 @@ Current Assets → TCS Receivable (Amazon) · TDS Receivable → TDS (Amazon) ·
       <div><dt>Ledgers</dt><dd><span class="pill ok">From the books</span> Cr <code>Flipkart Seller Account</code>. Dr the fee ledger (group <i>Flipkart Channel Fees</i>): <code>Flipkart -Commision Fees</code> (spelled so in Tally), <code>Fixed Fees-Flipkart</code>, <code>Flipkart Ad Services Fee</code>.</dd></div>
       <div><dt>Voucher</dt><dd>Purchase-Expense</dd></div>
       <div><dt>GST</dt><dd>GST input as charged on the invoice.</dd></div>
-      <div><dt>TDS</dt><dd><b>Deduct TDS</b> on Flipkart fees. The exact section stays with the CA, alongside the 194J / 194C question in the overview.</dd></div>
+      <div><dt>TDS</dt><dd><b>Founder rule (5 Dec 2026):</b> <code>TDS Payable - 194C (Contractors)</code> 2 % on the <code>Flipkart Ad Services Fee</code> line only. Commission and fixed fees carry no TDS: Flipkart deducts 194-O TDS on our sales (CBDT Circular 20/2023). Flipkart pays the ad TDS back after the Form 16A. <span class="pill warn">CA to confirm once</span></dd></div>
     </dl>
     <h4>Steps</h4>
-    <ol><li>After the 8th, open <a href="https://seller.flipkart.com/index.html#dashboard/metrics/report-centre" target="_blank" rel="noopener">Report centre</a> and select the <b>Invoices</b> group.</li><li>Download <b>Commission Invoice</b> and <b>Commission Invoice Transaction Details</b> for last month (request them with Request New Report if they aren't listed).</li><li>Purchase-Expense: Dr the fee ledger(s) per the invoice lines + GST input, Cr TDS payable, Cr <code>Flipkart Seller Account</code>.</li></ol>
+    <ol><li>After the 8th, open <a href="https://seller.flipkart.com/index.html#dashboard/metrics/report-centre" target="_blank" rel="noopener">Report centre</a> and select the <b>Invoices</b> group.</li><li>Download <b>Commission Invoice</b> and <b>Commission Invoice Transaction Details</b> for last month (request them with Request New Report if they aren't listed).</li><li>Purchase-Expense: Dr the fee ledger(s) per the invoice lines + GST input, Cr <code>TDS Payable - 194C (Contractors)</code> = 2 % of the Ad Services line only, Cr <code>Flipkart Seller Account</code>.</li></ol>
     <figure><a href="img/exp_flipkart.jpg" target="_blank"><img src="img/exp_flipkart.jpg" alt="Flipkart Seller Hub Reports, Invoices group selected, with Commission Invoice and Commission Invoice Transaction Details rows and Download links" loading="lazy"></a><figcaption>Reports → <b>Invoices</b> group → <b>Download</b> on Commission Invoice and Commission Invoice Transaction Details for the month.</figcaption></figure>
   </div><div class="opblock">
     <header><span class="tag">Not booked for now</span><h3 id="c27-shopify">Shopify (store subscription and apps)</h3></header>

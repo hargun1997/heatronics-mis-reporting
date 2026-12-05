@@ -32,7 +32,9 @@ import type { WorkTask } from './workStore.js';
 // v5 (4 Dec 2026): the voucher tools sit on their tasks — 3rd expense invoices = Monthly expense vouchers, weekly + 4th bank tasks =
 // Bank vouchers, 5th salary = Salary vouchers (each task shows that month's work live); employer PF / ESI and the Jitin / Saurabh JVs
 // are their own 5th task, by hand.
-export const CALENDAR_VERSION = 6;
+// v7 (5 Dec 2026): the 3rd expense checklist says the TDS rule of each head exactly as the expense voucher tool books it (founder: tasks and
+// handbook in parity with the tool); TDS keeps the paise; BiteSpeed and IVR (invoice from Krishna) are heads of the tool.
+export const CALENDAR_VERSION = 7;
 
 const H = (id: string) => `/handbook#${id}`;
 const BANKS = [
@@ -185,16 +187,17 @@ export const CALENDAR_TASKS: Partial<WorkTask>[] = [
       { label: 'Booking assistant', url: '/booking-assistant' },
     ],
     checklist: [
-      { id: 'shopflo', label: 'Shopflo', hint: 'Dr Checkout Fee - Shopflo · Cr SHOPFLO TECHNOLOGIES PVT LTD · TDS', link: H('c27-shopflo') },
-      { id: 'shiprocket', label: 'Shiprocket', hint: 'Download Invoices, Debit Notes AND Credit Notes · Purchase-Expense: Dr freight/RTO/fee ledgers + IGST Input - 18%, Cr ShipRocket Collection, TDS 194C · credit notes → Debit Note', link: H('c27-shiprocket') },
-      { id: 'easebuzz', label: 'Easebuzz', hint: 'Purchase-Expense · Dr PG Transaction Fee - Easebuzz + IGST · Cr Easebuzz Collection A/c · no TDS (don’t double-count daily fees)', link: H('c27-easebuzz') },
-      { id: 'snapmint', label: 'Snapmint', hint: 'Invoice PDF + Working CSV · Purchase-Expense: Dr BNPL Processing Fee - Snapmint + IGST, Cr Snapmint Collection, TDS 194H', link: H('c27-snapmint') },
-      { id: 'amazon', label: 'Amazon — all GSTs, TDS and TCS entries', hint: 'Download ALL seller fee invoices · Merchant VAT → selling-fee ledgers, FBA Tax Invoice → FBA ledgers, Product Ads → Amazon Ads, Credit Note → Debit Note · Cr Amazon Expenses (Creditors) · book on the GSTIN shown', link: H('c27-amazon') },
-      { id: 'facebook', label: 'Facebook (Meta ads)', hint: 'Billing hub → Payment activity, status Paid → download every FBADS VAT invoice · Dr Meta Ads (Direct) · Cr Facebook India Online Services Private Limited · GST · TDS', link: H('c27-facebook') },
-      { id: 'google', label: 'Google (Ads)', hint: 'Billing → Documents → one invoice per month · Dr Google Ads (Direct) · Cr Google India Pvt Ltd · GST · TDS', link: H('c27-google') },
-      { id: 'bitespeed', label: 'Bitespeed (Actartly)', hint: 'Invoice + Billing Breakdown (list shows ₹0 for top-ups) · Dr Bitespeed Communication Charges · Cr Actartly Technology Pvt. Ltd. (Bite Speed) · TDS', link: H('c27-bitespeed') },
-      { id: 'blinkit', label: 'Blinkit (all states)', hint: 'Billing → Invoices, every state — fee invoices only (Transfer invoices = sales, already booked from Tranzact) · Purchase-Expense: Dr Commission / Storage Fee / Shipping Fee / Logistics / Returns - Blinkit (or Blinkit Advertising) + GST · Cr Blink Commerce Private Limited (<state>) · deduct TDS · credit notes → Debit Note', link: H('c27-blinkit') },
-      { id: 'flipkart', label: 'Flipkart', hint: 'Report centre → Invoices → Commission Invoice + Transaction Details (ready ~8th — tick when booked) · Dr Flipkart -Commision Fees / Fixed Fees-Flipkart / Flipkart Ad Services Fee + GST · Cr Flipkart Seller Account · deduct TDS', link: H('c27-flipkart') },
+      { id: 'shopflo', label: 'Shopflo', hint: 'Dr Checkout Fee - Shopflo + IGST · Cr SHOPFLO TECHNOLOGIES PVT LTD · TDS 194J 2 %', link: H('c27-shopflo') },
+      { id: 'shiprocket', label: 'Shiprocket', hint: 'Download Invoices, Debit Notes AND Credit Notes · Purchase-Expense: Dr freight/RTO/fee ledgers + IGST Input - 18%, Cr ShipRocket Collection, TDS 194C 2 % · credit notes → Debit Note, no TDS', link: H('c27-shiprocket') },
+      { id: 'easebuzz', label: 'Easebuzz', hint: 'Purchase-Expense · Dr PG Transaction Fee - Easebuzz + IGST · Cr Easebuzz Collection A/c · TDS 194H 2 % on the monthly invoice (as the books, Oct 2026)', link: H('c27-easebuzz') },
+      { id: 'snapmint', label: 'Snapmint', hint: 'Invoice PDF + Working CSV · Purchase-Expense: Dr BNPL Processing Fee - Snapmint + IGST, Cr Snapmint Collection, TDS 194H 2 %', link: H('c27-snapmint') },
+      { id: 'amazon', label: 'Amazon — all GSTs, TDS and TCS entries', hint: 'Download ALL seller fee invoices · Merchant VAT → selling-fee ledgers, FBA Tax Invoice → FBA ledgers, Product Ads → Amazon Ads, Credit Note → Debit Note · Cr Amazon Expenses (Creditors) · book on the GSTIN shown · fee bills: no TDS · Ads bills: TDS 194C 2 % + Dr TDS (Amazon) (Amazon pays it back)', link: H('c27-amazon') },
+      { id: 'facebook', label: 'Facebook (Meta ads)', hint: 'Billing hub → Payment activity, status Paid → download every FBADS VAT invoice · Dr Meta Ads (Direct) · Cr Facebook India Online Services Private Limited · GST · TDS 194C 2 % · Debit Notes: Meta Ads (Direct), no TDS', link: H('c27-facebook') },
+      { id: 'google', label: 'Google (Ads)', hint: 'Billing → Documents → one invoice per month · Dr Google Ads (Direct) · Cr Google India Pvt Ltd · GST · TDS 194C 2 %', link: H('c27-google') },
+      { id: 'bitespeed', label: 'Bitespeed (Actartly)', hint: 'Invoice + Billing Breakdown (list shows ₹0 for top-ups) · Dr Bitespeed Communication Charges · Cr Actartly Technology Pvt. Ltd. (Bite Speed) · IGST · TDS 194J 2 % · plan lines → Bitespeed Subscription', link: H('c27-bitespeed') },
+      { id: 'ivr', label: 'IVR invoice', hint: 'Ask Krishna (CX) for the monthly IVR invoice · upload it on the IVR head of Monthly expense vouchers · party and ledger to confirm' },
+      { id: 'blinkit', label: 'Blinkit (all states)', hint: 'Billing → Invoices, every state — fee invoices only (Transfer invoices = sales, already booked from Tranzact) · Purchase-Expense: Dr Commission / Storage Fee / Shipping Fee / Logistics / Returns - Blinkit (or Blinkit Advertising) + GST · Cr Blink Commerce Private Limited (<state>) · no TDS (as the books) · credit notes → Debit Note', link: H('c27-blinkit') },
+      { id: 'flipkart', label: 'Flipkart', hint: 'Report centre → Invoices → Commission Invoice + Transaction Details (ready ~8th — tick when booked) · Dr Flipkart -Commision Fees / Fixed Fees-Flipkart / Flipkart Ad Services Fee + GST · Cr Flipkart Seller Account · TDS 194C 2 % on the Ad Services line only (commission and fees: no TDS, 194-O)', link: H('c27-flipkart') },
       { id: 'digistex', label: 'Digistex', hint: 'Purchase-Expense · Dr Media Buying Agency - Google/FB + GST · Cr Digistex4u · deduct TDS', link: H('c27-digistex') },
       { id: 'gcloud', label: 'Google Cloud', hint: 'No ledger yet — to confirm (create “Google Cloud” under Operations Platform Subscriptions?)', link: H('c27-gcloud') },
     ],
