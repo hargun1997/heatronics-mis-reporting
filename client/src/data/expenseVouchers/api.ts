@@ -1,12 +1,13 @@
 // Expense vouchers: calls to server/src/routes/expenseVouchers.ts. Files are read one at a time (each is one Claude call).
 import { fileToAttachment } from '../bookingAssistant/bookingClient';
 import { pdfText, usableText } from '../../utils/pdfText';
-import type { Bill, TaxLedgers } from './model';
+import type { Bill, BookedRef, TaxLedgers } from './model';
 
 export interface UpFile { name: string; size: number; headId: string; state: 'read' | 'waiting' | 'reading' | 'failed'; error?: string; fileId?: string; at?: string;
   /** When reading started (ISO), and when the file was added. */ startedAt?: string; addedAt?: string }
 export interface ExportRef { id: string; at: string; by?: string; vouchers: number; total: number; ids: string[] }
-export interface Context { configured: boolean; periods: string[]; tax: TaxLedgers; ledgers: string[]; voucherTypes?: string[]; billWise?: string[] }
+export interface Context { configured: boolean; periods: string[]; tax: TaxLedgers; ledgers: string[]; voucherTypes?: string[]; billWise?: string[];
+  /** Bills already in the stored Tally books (worked out on each load). */ booked?: BookedRef[]; mastersAt?: string | null }
 export interface MonthDoc { month: string; savedAt: string; savedBy?: string; files: UpFile[]; bills: Bill[]; accepted: string[]; skipped: string[]; exports: ExportRef[] }
 
 const BASE = '/api/expense-vouchers';
@@ -19,6 +20,9 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const loadContext = () => call<Context>(`${BASE}/context`);
+/** Read the ledger masters again from Tally, and the given days live (READ ONLY). */
+export const refreshFromTally = (days: string[]) =>
+  call<{ status: 'ok' | 'down' | 'not_connected'; masters?: boolean; error?: string | null; read?: string[]; failed?: string[]; detail?: string }>(`${BASE}/refresh`, { method: 'POST', body: JSON.stringify({ days }) });
 export const loadMonth = (month: string) => call<MonthDoc>(`${BASE}/month/${month}`);
 export const saveMonth = (doc: Omit<MonthDoc, 'savedAt' | 'savedBy' | 'exports'>) =>
   call<{ savedAt: string }>(`${BASE}/month/${doc.month}`, { method: 'PUT', body: JSON.stringify(doc) });

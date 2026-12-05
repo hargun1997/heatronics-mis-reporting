@@ -236,7 +236,10 @@ export interface TaxLedgers {
   byRate?: { igst?: Record<string, string>; cgst?: Record<string, string>; sgst?: Record<string, string> };
 }
 /** `known` = every ledger in the Tally masters (Tally health); `types` = every voucher type the Day Books use. Nothing outside them is made. */
-export interface Ctx { tax?: TaxLedgers; known?: Set<string>; types?: string[]; /** Ledgers with bill-wise details on (Tally masters). */ billWise?: Set<string> }
+/** A supplier bill already in the stored Tally books (server /context). */
+export interface BookedRef { ref: string; party: string; gstin: string; date: string; label: string }
+
+export interface Ctx { /** Bills in the stored books, checked on every load (a voucher deleted in Tally comes back). */ booked?: BookedRef[]; tax?: TaxLedgers; known?: Set<string>; types?: string[]; /** Ledgers with bill-wise details on (Tally masters). */ billWise?: Set<string> }
 
 const norm = (s: string) => s.toLowerCase().replace(/\ba\s*\/\s*c\b|\(a\/c\)|\bpvt\b\.?|\bprivate\b|\bltd\b\.?|\blimited\b|[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
 /** The Tally name for a ledger: exact, else the same name with case / punctuation / "A/c" / "Pvt Ltd" ignored, else null (to create). */
@@ -656,13 +659,23 @@ export const crTotal = (v: Voucher) => r2(v.lines.filter((l) => l.side === 'Cr')
 export const balanced = (v: Voucher) => Math.abs(drTotal(v) - crTotal(v)) < 0.01;
 export const gstOf = (b: Bill) => r2(b.igst + b.cgst + b.sgst);
 
+/** "in Tally: <type no. on date>" when the books hold this bill number for this supplier (same party ledger or GSTIN), else null. */
+export function bookedIn(b: Pick<Bill, 'billNo' | 'supplierGstin' | 'learned'> & { credit?: boolean }, refs: BookedRef[]): string | null {
+  const no = b.billNo.trim().toUpperCase();
+  if (!no) return null;
+  const gst = (b.supplierGstin ?? '').toUpperCase();
+  const party = b.learned?.partyLedger;
+  const hit = refs.find((r) => r.ref === no && ((!!party && r.party === party) || (!!gst && r.gstin === gst)));
+  return hit ? `in Tally: ${hit.label}` : null;
+}
+
 /** Build every voucher; a bill number seen twice for one supplier (or already in Tally) is a duplicate. */
 export function buildVouchers(bills: Bill[], booked: Set<string> = new Set(), ctx?: Ctx, month?: string): Voucher[] {
   const seen = new Map<string, { file: string; total: number }>();
   return bills.map((b) => {
     const base = `${(b.supplierGstin ?? b.supplier).toUpperCase()}|${b.billNo.toUpperCase()}`;
     const key = `${base}|${isCredit(b) ? 'C' : 'B'}`;
-    const inTally = b.learned?.booked ? `in Tally: ${b.learned.booked}` : booked.has(base) ? 'in Tally' : null;
+    const inTally = ctx?.booked ? bookedIn(b, ctx.booked) : b.learned?.booked ? `in Tally: ${b.learned.booked}` : booked.has(base) ? 'in Tally' : null;
     const first = b.billNo ? seen.get(key) : undefined;
     if (b.billNo && !first) seen.set(key, { file: b.file, total: b.total });
     // Same number, same amount = the same bill twice: not booked. Same number, other amount = a person decides.

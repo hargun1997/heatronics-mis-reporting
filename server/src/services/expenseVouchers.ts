@@ -70,7 +70,7 @@ One file may hold ONE bill or MANY bills (one per page, or a statement listing s
 Return ONLY one JSON object, no prose: {"bills":[ ... ]}. Each item has these keys (leave a key out when the bill does not show it; never guess a number):
 page (1-based page where the bill starts), docType, vendor, vendorGstin, buyerGstin (the Heatronics GSTIN printed on the bill), invoiceNo, invoiceDate (YYYY-MM-DD), period, placeOfSupply, currency (INR unless shown),
 nature (one line: what was bought), taxable, cgst, sgst, igst, cess, tcs, roundOff, total, reverseCharge (true/false if stated), foreign (true when the supplier is outside India),
-items (the fee or charge lines before tax, as [{"description","amount"}], only when the bill lists more than one kind of fee; amounts before GST),
+items (the fee or charge lines before tax, as [{"description","amount"}], every line, also when the bill has only one ("Delivery Charges"); amounts before GST),
 paidByCredit (true when the bill says it was paid in full by an advertising or promotional credit, e.g. Meta "Payment method: Advertising credit"),
 confidence (0 to 1: how sure you are of the amounts and the invoice number), notes (anything unclear: blurred digits, cut-off totals, totals that do not add up).
 Numbers as plain numbers (no ₹, no commas). Check taxable + taxes (+ round off) = total for each bill; if not, say so in notes and lower confidence.
@@ -104,7 +104,8 @@ export function normaliseRead(raw: unknown, input: { headId: string; file: strin
         const a = typeof o.amount === 'number' && Number.isFinite(o.amount) ? r2(Math.abs(o.amount)) : 0;
         return { description: d, amount: a };
       }).filter((x) => x.description && x.amount > 0);
-      if (items.length > 1) b.items = items;
+      // One line is kept too (5 Dec 2026): a Flipkart "Delivery Charges" bill has one item, and the item decides its ledger.
+      if (items.length >= 1) b.items = items;
     }
     if (typeof r.reverseCharge === 'boolean') b.reverseCharge = r.reverseCharge;
     if (r.paidByCredit === true) b.paidByCredit = true;
@@ -280,6 +281,30 @@ export function learnForBill(b: Pick<ReadBill, 'supplier' | 'supplierGstin' | 'b
     basis,
     pastVouchers: mine.length,
   };
+}
+
+/** A supplier bill already in the stored books: the bill number, its party and how the page names it. */
+export interface BookedRef { ref: string; party: string; gstin: string; date: string; label: string }
+
+/** Every live supplier bill (Purchase… / Debit Note / Journal) of the books, by its supplier invoice number (pure). */
+export function bookedRefs(vouchers: TallyVoucher[]): BookedRef[] {
+  const out: BookedRef[] = [];
+  for (const v of vouchers) {
+    if (v.cancelled || v.optional || !isBillType(v.type)) continue;
+    const ref = (v.reference || '').trim().toUpperCase();
+    if (!ref) continue;
+    out.push({ ref, party: v.party, gstin: (v.partyGstin || '').toUpperCase(), date: v.date, label: `${v.type} ${v.number || ''} on ${v.date}`.replace(/\s+/g, ' ').trim() });
+  }
+  return out;
+}
+
+/** Days read live from Tally on the page (Check Tally again) replace the stored copy of that day while they are newer than it (pure).
+ *  `storedAt` = when each month's stored copy was read (tally/books-state). */
+export function withLiveDays(stored: TallyVoucher[], live: Record<string, { at: string; vouchers: TallyVoucher[] }>, storedAt: Record<string, string>): TallyVoucher[] {
+  const days = Object.entries(live).filter(([day, d]) => !storedAt[day.slice(0, 7)] || Date.parse(d.at) > Date.parse(storedAt[day.slice(0, 7)]));
+  if (!days.length) return stored;
+  const set = new Set(days.map(([day]) => day));
+  return [...stored.filter((v) => !set.has(v.date)), ...days.flatMap(([, d]) => d.vouchers)];
 }
 
 export interface TaxLedgers {
