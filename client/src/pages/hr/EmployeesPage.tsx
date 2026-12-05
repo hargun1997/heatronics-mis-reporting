@@ -4,7 +4,7 @@
 // Data: data/hrms/model.ts (pure), letters.ts, api.ts. Server: routes/hrms.ts (store hrms/*).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Download, Plus, Settings } from 'lucide-react';
+import { Download, FileUp, Plus, Settings } from 'lucide-react';
 import { HeaderMore, PageBody, PageHeader } from '../../components/ui/PageHeader';
 import { KpiTile } from '../../components/ui/KpiTile';
 import { DataTable } from '../../components/ui/DataTable';
@@ -28,6 +28,7 @@ import { EmployeeDrawer } from './EmployeeDrawer';
 import { AttendanceTab } from './AttendanceTab';
 import { SalaryTab } from './SalaryTab';
 import { AdvancesTab } from './AdvancesTab';
+import { UploadPeopleModal } from './UploadPeopleModal';
 
 type Tab = 'people' | 'attendance' | 'salary' | 'advances';
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -49,6 +50,7 @@ export function EmployeesPage() {
   const [open, setOpen] = useState<Employee | null>(null);
   const [addAdv, setAddAdv] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showUpload, setShowUpload] = useState(false);
   const [typeFilter, setTypeFilter] = useState<'all' | EmpType>('all');
   const [statusFilter, setStatusFilter] = useState<'current' | 'left'>('current');
   const [q, setQ] = useState('');
@@ -139,6 +141,7 @@ export function EmployeesPage() {
           <input id="hr-month" type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm" />
           {primary}
           <HeaderMore>
+            <Button size="sm" icon={<FileUp size={14} />} onClick={() => setShowUpload(true)}>Upload people</Button>
             <Button size="sm" icon={<Download size={14} />} disabled={!all.length} onClick={() => void downloadPeople()}>Employee list</Button>
             <Button size="sm" icon={<Settings size={14} />} onClick={() => setShowSettings(true)}>Settings</Button>
           </HeaderMore>
@@ -176,7 +179,7 @@ export function EmployeesPage() {
                     {list.length ? (
                       <DataTable label="Employees" rows={list} rowKey={(e) => e.id} limit={25} minWidth={860} onRow={(e) => setOpen(e)}
                         columns={[
-                          { key: 'name', label: 'Employee', main: true, cell: (e) => <span><span className="block text-slate-900">{e.name}</span><span className="text-xs text-slate-500">{e.code} · {e.designation || e.grade}</span></span> },
+                          { key: 'name', label: 'Employee', main: true, cell: (e) => <span><span className="block text-slate-900">{e.name}</span><span className="text-xs text-slate-500">{[e.code, e.designation || e.grade].filter(Boolean).join(' · ')}</span></span> },
                           { key: 'type', label: 'Type', cell: (e) => TYPE_LABEL[e.type] },
                           { key: 'dept', label: 'Department', wideOnly: true, cell: (e) => e.department },
                           { key: 'doj', label: 'Joined', wideOnly: true, cell: (e) => (e.doj ? new Date(e.doj + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '') },
@@ -184,7 +187,7 @@ export function EmployeesPage() {
                           { key: 'docs', label: 'Documents', cell: (e) => { const m = missingDocs(e).length; return m ? <StatusPill size="sm" toneName="warning" dot>{m} missing</StatusPill> : <StatusPill size="sm" toneName="positive" dot>Complete</StatusPill>; } },
                           { key: 'st', label: 'Status', cell: (e) => { const s: EmpStatus = e.status; const n = checkEmployee(e, all).length; return <span className="flex gap-1"><StatusPill size="sm" dot toneName={s === 'active' ? 'positive' : s === 'notice' ? 'warning' : s === 'left' ? 'neutral' : 'info'}>{STATUS_LABEL[s]}</StatusPill>{n > 0 && <StatusPill size="sm" toneName="warning">{n} to check</StatusPill>}</span>; } },
                         ]} />
-                    ) : <div className="p-4"><Empty title={all.length ? 'No one matches' : 'No employees yet'} hint={all.length ? 'Change the filters.' : 'Add the first employee. The joining letters fill in from the details.'} action={!all.length ? <Button variant="primary" icon={<Plus size={16} />} onClick={addNew}>Add employee</Button> : undefined} /></div>}
+                    ) : <div className="p-4"><Empty title={all.length ? 'No one matches' : 'No employees yet'} hint={all.length ? 'Change the filters.' : 'Upload the Jitin salary sheet to add everyone at once. Add documents later.'} action={!all.length ? <div className="flex flex-wrap justify-center gap-2"><Button variant="primary" icon={<FileUp size={16} />} onClick={() => setShowUpload(true)}>Upload Jitin sheet</Button><Button icon={<Plus size={16} />} onClick={addNew}>Add one person</Button></div> : undefined} /></div>}
                   </Panel>
                 </div>
               )}
@@ -200,6 +203,8 @@ export function EmployeesPage() {
 
       <EmployeeDrawer open={!!open} employee={open} all={all} advances={advances} settings={settings} rules={rules} onClose={() => setOpen(null)} onSaved={onSaved} onRemove={(e) => void remove(e)} />
 
+      <UploadPeopleModal open={showUpload} onClose={() => setShowUpload(false)} existing={all}
+        onSaved={(list) => setPeople((c) => { const m = new Map((c ?? []).map((e) => [e.id, e])); for (const e of list) m.set(e.id, { ...e, docs: m.get(e.id)?.docs ?? e.docs }); return [...m.values()]; })} />
       <Modal open={showSettings} onClose={() => setShowSettings(false)} width={520} title="Employee settings" dirty
         footer={<div className="flex justify-end"><Button variant="primary" onClick={() => { saveHrSettings(settings).then(() => { toast('Settings saved.'); setShowSettings(false); }).catch((e: Error) => toast(e.message)); }}>Save</Button></div>}>
         <div className="space-y-3">

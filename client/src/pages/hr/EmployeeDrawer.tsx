@@ -46,13 +46,14 @@ export function EmployeeDrawer({ open, employee, all, advances, settings, rules,
   const [d, setD] = useState<Employee | null>(employee);
   const [part, setPart] = useState<Part>('details');
   const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
   const [lang, setLang] = useState<Lang>('en');
   const [letterDate, setLetterDate] = useState(today());
   const [lastPayAtt, setLastPayAtt] = useState<{ month: string; marks?: string[]; minutes?: number[] } | null>(null);
   const kindRef = useRef<DocKind>('aadhaar');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { setD(employee); setPart('details'); }, [employee]);
+  useEffect(() => { setD(employee); setPart('details'); setTried(false); }, [employee]);
   const saved = useMemo(() => all.find((x) => x.id === d?.id) ?? null, [all, d?.id]);
   const dirty = !!d && JSON.stringify({ ...d, docs: [], updatedAt: '' }) !== JSON.stringify({ ...(saved ?? employee ?? d), docs: [], updatedAt: '' });
 
@@ -72,6 +73,7 @@ export function EmployeeDrawer({ open, employee, all, advances, settings, rules,
 
   const save = async (patch?: Partial<Employee>): Promise<Employee | null> => {
     const rec = { ...d, ...(patch ?? {}), docs, updatedAt: new Date().toISOString() };
+    setTried(true);
     if (!rec.name.trim()) { toast('Write the name first.'); return null; }
     setBusy(true);
     try {
@@ -117,7 +119,7 @@ export function EmployeeDrawer({ open, employee, all, advances, settings, rules,
   const statusPill = <StatusPill size="sm" dot toneName={d.status === 'active' ? 'positive' : d.status === 'left' ? 'neutral' : d.status === 'notice' ? 'warning' : 'info'}>{STATUS_LABEL[d.status]}</StatusPill>;
   const footer = (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="text-xs text-slate-600">{issues.length ? `${issues.length} to check` : 'Record complete'}{missing.length ? ` · ${missing.length} documents missing` : ''}</span>
+      <span className="text-xs text-slate-600">{!saved && !tried ? 'Fill the details, then add the employee' : issues.length ? `${issues.length} to check` : 'Record complete'}{missing.length ? ` · ${missing.length} documents missing` : ''}</span>
       <div className="flex gap-2">
         {d.status === 'joining' && saved && !docs.length && <Button variant="text" icon={<Trash2 size={16} />} disabled={busy} onClick={() => onRemove(saved)}>Remove</Button>}
         {d.status === 'joining' && saved && <Button icon={<Check size={16} />} disabled={busy} onClick={async () => {
@@ -133,6 +135,7 @@ export function EmployeeDrawer({ open, employee, all, advances, settings, rules,
   return (
     <Drawer open={open} onClose={onClose} width={680} title={d.name || 'New employee'} subtitle={`${d.code} · ${TYPE_LABEL[d.type]}${d.designation ? ` · ${d.designation}` : ''}`} badges={statusPill} footer={footer}>
       <input ref={fileRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.webp" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void onFile(f); e.target.value = ''; }} />
+      <div className="px-5 py-4">
       <div className="mb-4 overflow-x-auto">
         <SegmentedControl aria-label="Part" size="sm" value={part} onChange={(p: Part) => setPart(p)} options={[
           { id: 'details', label: 'Details' }, { id: 'job', label: 'Job and pay' }, { id: 'docs', label: `Documents${missing.length ? ` · ${missing.length}` : ''}` },
@@ -140,7 +143,7 @@ export function EmployeeDrawer({ open, employee, all, advances, settings, rules,
         ]} />
       </div>
 
-      {issues.length > 0 && part !== 'letters' && (
+      {issues.length > 0 && (saved || tried) && part !== 'letters' && (
         <ol className="mb-4 space-y-1 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{issues.map((t, i) => <li key={i} className="flex gap-2"><StepNo n={i + 1} />{t}</li>)}</ol>
       )}
 
@@ -215,7 +218,7 @@ export function EmployeeDrawer({ open, employee, all, advances, settings, rules,
       {part === 'job' && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <F label="Designation"><input className={FIELD} value={d.designation} onChange={(e) => set({ designation: e.target.value })} /></F>
-          <F label="Grade"><select className={FIELD} value={d.grade} onChange={(e) => set({ grade: e.target.value })}>{GRADES.map((g) => <option key={g}>{g}</option>)}</select></F>
+          <F label="Grade"><select className={FIELD} value={d.grade} onChange={(e) => set({ grade: e.target.value })}><option value="">Select</option>{GRADES.map((g) => <option key={g}>{g}</option>)}</select></F>
           <F label="Department"><input className={FIELD} list="hr-depts" value={d.department} onChange={(e) => set({ department: e.target.value })} />
             <datalist id="hr-depts">{['Production', 'Stitching', 'Electronics', 'Quality', 'Stores', 'Dispatch', 'Accounts', 'Customer care', 'Office'].map((x) => <option key={x} value={x} />)}</datalist></F>
           <F label="Site (decides the Tally salary ledger)"><select className={FIELD} value={d.site} onChange={(e) => set({ site: e.target.value as Employee['site'] })}><option value="factory">Factory (Manufacturing Wages)</option><option value="office">Office (Salary and Wages)</option></select></F>
@@ -350,6 +353,7 @@ export function EmployeeDrawer({ open, employee, all, advances, settings, rules,
           </>}
         </div>
       )}
+      </div>
     </Drawer>
   );
 }

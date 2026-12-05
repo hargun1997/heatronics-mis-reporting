@@ -3,6 +3,7 @@
 // the card itself is a document.
 //   GET    /people                    employees + settings
 //   PUT    /people/:id                add or change one employee (whole record)
+//   POST   /people/bulk               add or change many people (Upload people)
 //   DELETE /people/:id                remove a record made by mistake (only while Joining, with no documents)
 //   GET/PUT /attendance/:month        marks + minutes for a month (store hrms/attendance-<YYYY-MM>)
 //   GET    /advances                  every advance; PUT /advances/:id add or change one; DELETE /advances/:id
@@ -67,6 +68,35 @@ router.put('/people/:id', h(async (req, res) => {
   });
   await log(req, `${isNew ? 'Added' : 'Changed'} ${rec.name || id}`);
   res.json({ updatedAt, employee: doc.employees.find((e) => e.id === id) });
+}));
+
+// Many people at once (Upload people: the template or Jitin's salary sheet). Same rules as PUT /people/:id: documents stay
+// as the server holds them; at most 2,000 rows a call.
+router.post('/people/bulk', h(async (req, res) => {
+  const list = (req.body ?? {}).employees;
+  if (!Array.isArray(list) || !list.length) return res.status(400).json({ error: 'No people in the file.' });
+  if (list.length > 2000) return res.status(413).json({ error: 'More than 2,000 people. Split the file.' });
+  const recs: Rec[] = [];
+  for (const b of list) {
+    const r = cleanEmployee(b && typeof b === 'object' ? b as Record<string, unknown> : {});
+    if (typeof r === 'string') return res.status(400).json({ error: `${String((b as Record<string, unknown>)?.name ?? 'A row')}: ${r}` });
+    recs.push(r);
+  }
+  const updatedAt = new Date().toISOString();
+  let added = 0, changed = 0;
+  await updateJson<PeopleDoc>('hrms/people', EMPTY_PEOPLE, (cur) => {
+    const byId = new Map((cur.employees ?? []).map((e) => [e.id, e]));
+    added = 0; changed = 0;
+    for (const r of recs) {
+      const old = byId.get(r.id);
+      if (old) changed++; else added++;
+      byId.set(r.id, { ...r, docs: old?.docs ?? [], updatedAt, updatedBy: who(req) });
+    }
+    if (byId.size > 5000) throw new Error('Too many employees.');
+    return { ...EMPTY_PEOPLE, ...cur, employees: [...byId.values()], savedAt: updatedAt };
+  });
+  await log(req, `Upload: ${added} added, ${changed} changed`);
+  res.json({ added, changed, updatedAt });
 }));
 
 router.delete('/people/:id', h(async (req, res) => {

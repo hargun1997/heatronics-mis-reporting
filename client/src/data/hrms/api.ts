@@ -22,6 +22,7 @@ async function toBase64(file: Blob): Promise<string> {
 
 export const loadPeople = () => call<{ employees: Employee[]; settings: Partial<HrSettings> }>(`${BASE}/people`);
 export const savePerson = (e: Employee) => call<{ updatedAt: string; employee: Employee }>(`${BASE}/people/${e.id}`, { method: 'PUT', body: JSON.stringify(e) });
+export const savePeople = (employees: Employee[]) => call<{ added: number; changed: number; updatedAt: string }>(`${BASE}/people/bulk`, { method: 'POST', body: JSON.stringify({ employees }) });
 export const removePerson = (id: string) => call<{ ok: true }>(`${BASE}/people/${id}`, { method: 'DELETE' });
 export const saveHrSettings = (s: HrSettings) => call<{ ok: true }>(`${BASE}/settings`, { method: 'PUT', body: JSON.stringify(s) });
 
