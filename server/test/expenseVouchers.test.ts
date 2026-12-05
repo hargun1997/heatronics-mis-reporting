@@ -336,3 +336,10 @@ test("XML layout = Tally's own export of a booked bill: Invoice Voucher View, LE
   const on = { ...buildVoucher(b), status: 'ready' as const };
   assert.ok(tallyXml([on]).includes('<BILLTYPE>New Ref</BILLTYPE>'), 'bill-wise ledger (or no masters) keeps the New Ref');
 });
+
+test('Day Book 31 Oct 2026: Easebuzz and Snapmint bills carry 194H 2 %, Google and Meta 194C 2 %', () => {
+  assert.deepEqual(headById('easebuzz').tds, { section: '194H', rate: 0.02 });
+  assert.deepEqual(headById('snapmint').tds, { section: '194H', rate: 0.02 });
+  assert.deepEqual(headById('google').tds, { section: '194C', rate: 0.02 });
+  assert.deepEqual(headById('meta').tds, { section: '194C', rate: 0.02 });
+});

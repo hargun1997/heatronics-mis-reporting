@@ -919,7 +919,7 @@ bill-wise party gets New Ref = full bill + a minus New Ref for the TDS; every no
 not branch ledgers; domestic reverse charge (Porter GTA) posts NO GST / RCM lines (the expense ledger carries "reverse charge applicable");
 Amazon's default expense ledger = "Amazon Fees (Generic)" (no "Amazon Fees" ledger). Not copied: Porter's allocation that holds the RCM GST
 (₹21,527.10 / −₹1,435.10, same net) and the Meta debit note's −₹0.45 allocation (the tool writes the full note). Tally exports are UTF-16.
-UNVERIFIED: head ledgers marked `confirmed: false` and the TDS rate per head (194C 2 % ads / platforms, 194H Snapmint, 194J Shopflo).
+TDS per head checked on the 31 Oct 2026 Day Book: 194C 2 % Meta, Google, Porter, Shiprocket, Delhivery; 194H 2 % Snapmint and Easebuzz (Easebuzz had none before). UNVERIFIED: Flipkart, Blinkit and Shopflo (no bill in the samples; Blinkit parties are per state, "Blink Commerce Private Limited (Haryana)" …).
 
 ## Send to Tally (founder, 5 Dec 2026: "build this but keep it deactivated, I will activate it later")
 The ONLY path in the MIS that writes to Tally: `server/src/connectors/tally/send.ts` (own sender `postVoucher`; every other request still
