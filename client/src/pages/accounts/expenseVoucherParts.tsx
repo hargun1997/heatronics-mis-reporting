@@ -20,10 +20,12 @@ const STATUS: Record<VoucherStatus, { word: string; tone: PillTone }> = {
 const TAX_KINDS: TaxKind[] = ['igst', 'cgst-sgst', 'rcm-igst', 'rcm-cgst-sgst', 'none'];
 const INPUT = 'min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm';
 
-export function TallyVoucher({ v, edit, voucherTypes = [], onChange, onReset }: {
+export function TallyVoucher({ v, edit, voucherTypes = [], ledgers = [], onChange, onReset }: {
   v: Voucher;
   edit?: boolean;
   voucherTypes?: string[];
+  /** Tally ledger names: the TDS line picks from the TDS payable ones (a list, so every section shows, not only the typed text). */
+  ledgers?: string[];
   onChange?: (change: OverrideChange) => void;
   onReset?: () => void;
 }) {
@@ -32,6 +34,7 @@ export function TallyVoucher({ v, edit, voucherTypes = [], onChange, onReset }: 
   // Only Tally's own voucher types (from the stored Day Books). Without Tally data the usual names are offered.
   const types = voucherTypes.length ? [...new Set([...voucherTypes, v.voucherType])] : [...new Set([v.voucherType, ...DEFAULT_VOUCHER_TYPES])];
   const ok = balanced(v);
+  const tdsLedgers = ledgers.filter((n) => /^tds payable/i.test(n.trim())).sort();
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
@@ -62,7 +65,15 @@ export function TallyVoucher({ v, edit, voucherTypes = [], onChange, onReset }: 
           return (
             <div key={l.key} className="grid grid-cols-[2.5rem_1fr_7rem_7rem] items-center gap-2 border-t border-slate-100 px-3 py-1.5 text-sm">
               <span className="text-xs font-semibold text-slate-500">{l.side}</span>
-              {edit ? (
+              {edit && l.kind === 'tds' && tdsLedgers.length > 0 ? (
+                <span className="min-w-0">
+                  <select value={l.ledger} aria-label="TDS ledger" className={`${INPUT} ${changed ? 'border-accent-500' : ''}`}
+                    onChange={(e) => onChange?.({ ledger: { key: l.key, name: e.target.value, suggested: l.suggested } })}>
+                    {[...new Set([l.ledger, ...tdsLedgers])].map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                  <span className="block truncate text-xs text-slate-600">{changed ? `Suggested: ${l.suggested}. ` : ''}The rate follows the ledger. {v.tds ? `${Math.round(v.tds.rate * 1000) / 10}% of ${inrExact(v.tds.base ?? 0)}.` : ''}</span>
+                </span>
+              ) : edit ? (
                 <span className="min-w-0">
                   <input list="ev-ledgers" defaultValue={l.ledger} key={`${b.id}-${l.key}-${l.ledger}`} aria-label={`Ledger for ${l.key}`}
                     className={`${INPUT} ${changed ? 'border-accent-500' : ''}`}

@@ -149,7 +149,7 @@ export function InvoiceXmlPanel() {
                 {v.issues.length > 0 && (
                   <ol className="mb-3 space-y-1">{v.issues.map((t, i) => <li key={i} className="flex gap-2 text-sm text-slate-800"><StepNo n={i + 1} />{t}</li>)}</ol>
                 )}
-                <TallyVoucher v={v} edit={v.status !== 'exported'} voucherTypes={context?.voucherTypes ?? []}
+                <TallyVoucher v={v} ledgers={context?.ledgers ?? []} edit={v.status !== 'exported'} voucherTypes={context?.voucherTypes ?? []}
                   onChange={(c) => override(v.id, c)} onReset={() => override(v.id, null)} />
                 <div className="mt-3 flex flex-wrap justify-end gap-2">
                   <Button size="sm" variant="text" icon={<X size={14} />} onClick={() => remove(v.id)}>Remove</Button>

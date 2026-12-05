@@ -25,6 +25,7 @@ import {
 } from '../../data/expenseVouchers/model';
 import { checkGuide, exportable, tallyXml } from '../../data/expenseVouchers/exports';
 import { SendToTally } from '../../components/accounts/SendToTally';
+import { ExportHistory } from '../../components/accounts/ExportHistory';
 import { expenseSendItems } from '../../data/tallySend/items';
 import { getExport, getFile, loadContext, loadMonth, readFile, saveExport, saveMonth, type Context, type ExportRef, type GuideSheet, type UpFile } from '../../data/expenseVouchers/api';
 import { exportFileName } from '../../utils/exportName';
@@ -295,7 +296,7 @@ function VoucherDrawer({ v, left, ledgers, voucherTypes, onClose, onAccept, onUn
         )}
         <section>
           <h3 className="mb-2 text-sm font-semibold text-slate-900">Voucher as Tally will show it</h3>
-          <TallyVoucher v={v} edit voucherTypes={voucherTypes}
+          <TallyVoucher v={v} ledgers={ledgers} edit voucherTypes={voucherTypes}
             onChange={(c) => onOverride(b.id, c)} onReset={() => onOverride(b.id, null)} />
           <datalist id="ev-ledgers">{ledgers.map((n) => <option key={n} value={n} />)}</datalist>
           <p className="mt-2 text-xs text-slate-600">
@@ -603,6 +604,7 @@ export function ExpenseVouchersPage() {
     } catch (e) { toast(`Sent to Tally, but the record was not kept: ${e instanceof Error ? e.message : 'save failed'}.`); }
   };
   const downloadGuide = async () => { saveGuide(await loadXlsx(), checkGuide(scope, label), `Check guide ${label}.xlsx`); toast('Check guide downloaded.'); };
+  const loadXml = useCallback(async (id: string) => (await getExport(month, id)).xml, [month]);
   const pastDownload = async (r: ExportRef, what: 'xml' | 'guide', i: number) => {
     try {
       const x = await getExport(month, r.id);
@@ -804,22 +806,9 @@ export function ExpenseVouchersPage() {
                       {n.todo + n.skip + n.exported > 0 && <p className="mt-3 text-xs text-slate-600">Only approved vouchers go in the XML. Out of it: {n.todo} not approved, {n.skip} not booked, {n.exported} in an earlier XML.</p>}
                       {blocked.length > 0 && <p className="mt-2 text-xs text-amber-800">{blocked.length} approved voucher(s) are not in the XML: {blocked.slice(0, 3).map((v) => v.bill.billNo || v.bill.file).join(', ')}{blocked.length > 3 ? ' …' : ''}. Create the ledgers in Tally first (see "Ledgers to create"), or fix the voucher type.</p>}
                     </Panel>
-                    <Panel title="XML files downloaded" count={exportsDone.length}>
-                      {exportsDone.length ? (
-                        <ul className="divide-y divide-slate-200">
-                          {exportsDone.map((r, i) => (
-                            <li key={r.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                              <span className="min-w-0"><span className="block font-medium text-slate-900">XML {i + 1} · {stamp(r.at)}</span>
-                                <span className="text-xs text-slate-600">{plural(r.vouchers, 'voucher')} · {inrShort(r.total)}{r.by ? ` · ${r.by}` : ''}</span></span>
-                              <span className="flex shrink-0 gap-1">
-                                <Button size="sm" variant="text" onClick={() => void pastDownload(r, 'xml', i + 1)}>XML</Button>
-                                <Button size="sm" variant="text" onClick={() => void pastDownload(r, 'guide', i + 1)}>Guide</Button>
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : <p className="text-sm text-slate-600">No XML downloaded for {label} yet. Each download is kept here.</p>}
-                    </Panel>
+                    <ExportHistory tool="expense" rows={exportsDone.map((r) => ({ id: r.id, at: r.at, summary: `${plural(r.vouchers, 'voucher')} · ${inrShort(r.total)}${r.by ? ` · ${r.by}` : ''}` }))}
+                      empty={`No XML downloaded for ${label} yet. Each download is kept here.`} load={loadXml}
+                      onDownload={(id, what, n) => { const r = exportsDone.find((x) => x.id === id); if (r) void pastDownload(r, what, n); }} />
                     <Panel title="Import and check">
                       <ol className="space-y-2">
                         {checkSteps(picked, label).map((s, i) => <li key={i} className="flex gap-2 text-sm text-slate-800"><StepNo n={i + 1} />{s}</li>)}

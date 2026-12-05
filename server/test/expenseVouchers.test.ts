@@ -26,7 +26,8 @@ test('wrong tax type for the states is flagged', () => {
 
 test('Porter is booked as the books do (no RCM, Freight Inward, 194C); foreign = RCM IGST', () => {
   const p = buildVoucher(bill({ headId: 'porter', supplierGstin: '29AAPCS5426Q1ZU' }));
-  assert.equal(p.tax.kind, 'igst');
+  assert.equal(p.tax.kind, 'rcm-igst');
+  assert.ok(!p.lines.some((l) => l.kind === 'gst'));
   assert.equal(p.lines.find((l) => l.kind === 'party')?.ledger, 'Porter');
   assert.equal(p.lines.find((l) => l.kind === 'expense')?.ledger, 'Freight Inward - Porter/Transport');
   assert.equal(p.lines.find((l) => l.kind === 'tds')?.amount, 20);
@@ -471,4 +472,41 @@ test('194J by rate: 2 % = technical ledger + nature, 10 % = professional ledger 
   assert.equal(prof.lines.find((l) => l.key === 'tds')?.ledger, 'TDS Payable - 194J (Professional)');
   assert.match(X.voucherXml(prof), /<CATEGORY>194J-Legal\/Professional Charges<\/CATEGORY>.*<TAXRATE>10<\/TAXRATE>.*<TAX>5000\.00<\/TAX>/);
   assert.match(X.voucherXml(prof), /<NATUREOFPAYMENT>194J-Legal\/Professional Charges<\/NATUREOFPAYMENT>/);
+});
+
+test('Porter is always reverse charge: printed GST on its invoice never becomes input GST (founder, 5 Dec 2026)', () => {
+  // Porter's invoice prints 5 % GST payable by us; its total is the taxable value.
+  const p = buildVoucher(bill({ headId: 'porter', supplierGstin: '27AAPCS5426Q1ZU', taxable: 21604, igst: 1080.2, total: 21604 }));
+  assert.ok(!p.lines.some((l) => l.kind === 'gst' || l.kind === 'rcm'));
+  assert.ok(!p.issues.some((i) => /not equal to the bill total/.test(i)));
+  assert.equal(p.lines.find((l) => l.kind === 'expense')?.amount, 21604);
+  assert.equal(p.lines.find((l) => l.kind === 'tds')?.amount, 432.08);
+  assert.equal(p.lines.find((l) => l.kind === 'party')?.amount, 21171.92);
+  assert.ok(balanced(p));
+  // A Porter bill that adds GST to its total is flagged, still booked on reverse charge.
+  const odd = buildVoucher(bill({ headId: 'porter', supplierGstin: '27AAPCS5426Q1ZU', taxable: 1000, igst: 50, total: 1050 }));
+  assert.ok(odd.issues.some((i) => /reverse charge/.test(i)));
+});
+
+test('TDS rate follows the TDS ledger: learned 194J (Professional) = 10 %, a hand-picked ledger sets the rate, a list choice resets the ledger', async () => {
+  const { mergeOverride, tdsRuleOfLedger } = await import('../../client/src/data/expenseVouchers/model.ts');
+  const learned = { pastVouchers: 8, tdsLedger: 'TDS Payable - 194J (Professional)', tdsSeen: { with: 8, of: 8 } };
+  const v = buildVoucher(bill({ headId: 'other', supplier: 'Test Agency', taxable: 50000, igst: 9000, total: 59000, learned }));
+  assert.equal(v.tds?.rate, 0.1);
+  assert.equal(v.lines.find((l) => l.kind === 'tds')?.amount, 5000);
+  assert.equal(v.lines.find((l) => l.kind === 'tds')?.ledger, 'TDS Payable - 194J (Professional)');
+  // Hand-picked technical ledger → 2 %.
+  const o1 = mergeOverride(undefined, { ledger: { key: 'tds', name: 'TDS Payable - 194J(Technical Services)', suggested: 'TDS Payable - 194J (Professional)' } });
+  const v1 = buildVoucher(bill({ headId: 'other', supplier: 'Test Agency', taxable: 50000, igst: 9000, total: 59000, learned, override: o1 }));
+  assert.equal(v1.tds?.rate, 0.02);
+  assert.equal(v1.lines.find((l) => l.kind === 'tds')?.amount, 1000);
+  // A choice from the TDS list drops the hand ledger: 194J 10 % → professional ledger and 10 %.
+  const o2 = mergeOverride(o1, { tds: { section: '194J', rate: 0.1 } });
+  assert.equal(o2?.ledgers?.tds, undefined);
+  const v2 = buildVoucher(bill({ headId: 'other', supplier: 'Test Agency', taxable: 50000, igst: 9000, total: 59000, learned, override: o2 }));
+  assert.equal(v2.lines.find((l) => l.kind === 'tds')?.ledger, 'TDS Payable - 194J (Professional)');
+  assert.equal(v2.lines.find((l) => l.kind === 'tds')?.amount, 5000);
+  assert.deepEqual(tdsRuleOfLedger('TDS Payable - 194C (Contractors)', { section: '194C', rate: 0.01 }), { section: '194C', rate: 0.01 });
+  assert.deepEqual(tdsRuleOfLedger('TDS Payable - 194H'), { section: '194H', rate: 0.02 });
+  assert.equal(tdsRuleOfLedger('Freight Inward'), null);
 });

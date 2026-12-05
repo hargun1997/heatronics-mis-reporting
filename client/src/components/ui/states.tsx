@@ -89,14 +89,14 @@ export function Panel({ title, count, action, children, className = '', flush }:
 }) {
   return (
     <section className={`min-w-0 rounded-xl border border-slate-200 bg-white ${className}`}>
-      <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-1.5">
+      <div className={`flex min-h-12 flex-wrap items-center justify-between gap-2 px-4 py-1.5 ${children != null && children !== false ? 'border-b border-slate-200' : ''}`}>
         <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
           {title}
           {count != null && <CountPill n={count} />}
         </h2>
         {action}
       </div>
-      <div className={flush ? '' : 'p-4'}>{children}</div>
+      {children != null && children !== false && <div className={flush ? '' : 'p-4'}>{children}</div>}
     </section>
   );
 }
