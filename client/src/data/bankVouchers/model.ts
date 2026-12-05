@@ -127,7 +127,11 @@ export function suggest(s: StmtLine, ctx: BankCtx): Suggestion {
   if (PLUGIN.test(text) && !out) {
     return { ...base, type: 'Receipt', ledger: null, sure: false, why: 'A platform payout.', skip: 'The plugin books this payout. Import it with the plugin, then reconcile.' };
   }
-  if (CASH.test(text) || SELF.test(text)) {
+  // Money in: "NEFT CR-<IFSC>-<sender>-<us>-<UTR>" names us as the receiver, so only the sender part says "our own account"
+  // (Receipt 283: a share application from a person, booked as a Receipt, not a Contra).
+  const sender = !out ? /(?:NEFT|RTGS|IMPS)\s*CR-[A-Z]{4}0[A-Z0-9]{6}-([^-]+)-/i.exec(s.narration)?.[1] : undefined;
+  const own = sender !== undefined ? SELF.test(sender) : SELF.test(text);
+  if (CASH.test(text) || own) {
     const cash = ctx.banks.find((b) => b.kind === 'cash')?.name ?? null;
     const others = ctx.banks.filter((b) => b.name !== ctx.bank && b.kind !== 'cash');
     const named = others.find((b) => words(b.name).some((w) => text.toUpperCase().includes(w))) ?? (others.length === 1 ? others[0] : undefined);
@@ -270,6 +274,11 @@ export function utrOf(narration: string, ref: string): string {
   const r = (ref || '').trim();
   if (r) return r.slice(0, 40);
   const n = narration || '';
+  // A UTR with its bank letters, as the books keep it ("/XUTR/HDFCH00902957601", "…-IN12609331217868": Contra 9, Receipt 283).
+  const named = /X?UTR[/ :-]+([A-Z0-9]{10,22})/i.exec(n);
+  if (named) return named[1];
+  const lettered = /(?:^|[^A-Z0-9])([A-Z]{2,5}\d{10,18})(?![A-Z0-9])/i.exec(n);
+  if (lettered) return lettered[1];
   const tok = /(?:IMPS|UPI|NEFT|RTGS)[/ :-]+(?:[A-Z]+[/ ])?(\d{10,22})/i.exec(n);
   if (tok) return tok[1];
   const runs = n.match(/\d{10,}/g) ?? [];

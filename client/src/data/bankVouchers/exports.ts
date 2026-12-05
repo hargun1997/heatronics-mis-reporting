@@ -5,7 +5,8 @@
 //    Tally refuses the bank allocation, the voucher still imports without it in TallyPrime 4+). A party line that keeps bills
 //    gets Agst Ref (the open bill) or On Account. Voucher number left out: Tally numbers each series.
 //    Layout checked against the Payment vouchers of the October 2026 Day Book: statement narration as it is, UP registration
-//    tags, PAYMENTFAVOURING / BANKPARTYNAME / PAYMENTMODE Transacted / INSTRUMENTNUMBER = UTR on the bank line.
+//    tags, PAYMENTFAVOURING / BANKPARTYNAME / PAYMENTMODE Transacted / INSTRUMENTNUMBER = UTR on the bank line. Receipt 283 and
+//    Contra 9 exports (5 Dec 2026) checked too: Receipt = the same layout; Contra = the company on both bank lines (see below).
 // 2. Check guide (sheets as rows): statement vs Tally by month, the vouchers, what is left out and why.
 // Pure. Tested in server/test/bankVouchers.test.ts.
 import type { BankVoucher, MonthRow, TallyBankLine } from './model';
@@ -26,8 +27,12 @@ export function exportableBank(vs: BankVoucher[]): BankVoucher[] {
 export function bankVoucherXml(v: BankVoucher): string {
   const d = ymd(v.stmt.date);
   const utr = utrOf(v.stmt.narration, v.stmt.ref);
-  const rows = v.lines.map((l, i) => {
-    const favouring = v.lines[1 - i]?.ledger ?? v.ledger ?? '';
+  // Contra (books' export, Contra 9, 1 Apr 2026): money between our own banks is "in favour of" the company on both bank lines, with no
+  // bank party name; the paying (Cr) bank is the header party and comes first.
+  const contra = v.type === 'Contra' || /contra/i.test(v.voucherType);
+  const lines = contra ? [...v.lines].sort((a, b) => Number(a.side === 'Dr') - Number(b.side === 'Dr')) : v.lines;
+  const rows = lines.map((l, i) => {
+    const favouring = contra ? TALLY_COMPANY : lines[1 - i]?.ledger ?? v.ledger ?? '';
     const dr = l.side === 'Dr';
     const signed = amt(dr ? -l.amount : l.amount);
     const bill = l.bill
@@ -38,7 +43,7 @@ export function bankVoucherXml(v: BankVoucher): string {
       ? `<BANKALLOCATIONS.LIST><DATE>${d}</DATE><INSTRUMENTDATE>${d}</INSTRUMENTDATE><BANKERSDATE>${d}</BANKERSDATE>`
         + `<TRANSACTIONTYPE>Others</TRANSACTIONTYPE><PAYMENTFAVOURING>${esc(favouring)}</PAYMENTFAVOURING>`
         + `${utr ? `<INSTRUMENTNUMBER>${esc(utr)}</INSTRUMENTNUMBER>` : ''}<PAYMENTMODE>Transacted</PAYMENTMODE>`
-        + `<BANKPARTYNAME>${esc(favouring)}</BANKPARTYNAME><AMOUNT>${signed}</AMOUNT></BANKALLOCATIONS.LIST>`
+        + `${contra ? '' : `<BANKPARTYNAME>${esc(favouring)}</BANKPARTYNAME>`}<AMOUNT>${signed}</AMOUNT></BANKALLOCATIONS.LIST>`
       : '';
     const isParty = l.party ?? (l.bank || !!l.bill);
     return `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${esc(l.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${dr ? 'Yes' : 'No'}</ISDEEMEDPOSITIVE>`
@@ -47,7 +52,7 @@ export function bankVoucherXml(v: BankVoucher): string {
   // The books name the party in the header only when the other side is a party ledger; else the bank (Travel, salary).
   const other = v.lines.find((l) => l.ledger === v.ledger);
   const bankLedger = v.lines.find((l) => l.bank && l.ledger !== v.ledger)?.ledger ?? '';
-  const party = other?.party ? other.ledger : bankLedger;
+  const party = contra ? lines.find((l) => l.side === 'Cr')?.ledger ?? bankLedger : other?.party ? other.ledger : bankLedger;
   return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${esc(v.voucherType)}" ACTION="Create" OBJVIEW="Accounting Voucher View">`
     + `<DATE>${d}</DATE><VCHSTATUSDATE>${d}</VCHSTATUSDATE><NARRATION>${esc(v.narration)}</NARRATION>`
     + `<VOUCHERTYPENAME>${esc(v.voucherType)}</VOUCHERTYPENAME>${registrationXml(null)}`

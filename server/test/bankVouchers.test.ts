@@ -229,3 +229,29 @@ test('UTR: reference column first, then the number after IMPS / UPI / NEFT, then
   assert.equal(utrOf('BY CLG 1234567890123 ACME', ''), '1234567890123');
   assert.equal(utrOf('SMS CHARGES', ''), '');
 });
+
+test('Contra and Receipt as the books export them (Contra 9, Receipt 283, 5 Dec 2026)', () => {
+  const c = ctx();
+  const out = buildBankVoucher(line({ id: 'c', amount: -3556, narration: 'NEFT HEATRONICS MEDICAL /XUTR/HDFCH00902957601', ref: '' }), c,
+    { approved: true }, ['Payment', 'Receipt', 'Contra']);
+  assert.equal(out.type, 'Contra');
+  const xml = bankTallyXml([out]);
+  // Paying bank first and in the header; both bank lines in favour of the company; no bank party name; UTR from the narration.
+  const names = [...xml.matchAll(/<LEDGERNAME>([^<]+)<\/LEDGERNAME>/g)].map((m) => m[1]);
+  assert.deepEqual(names, [BANK, 'ICICI Bank 0002']);
+  assert.match(xml, new RegExp(`<PARTYLEDGERNAME>${BANK}</PARTYLEDGERNAME>`));
+  assert.equal(xml.match(/<PAYMENTFAVOURING>Heatronics Medical Devices Private Limited<\/PAYMENTFAVOURING>/g)?.length, 2);
+  assert.doesNotMatch(xml, /BANKPARTYNAME/);
+  assert.match(xml, /<INSTRUMENTNUMBER>HDFCH00902957601<\/INSTRUMENTNUMBER>/);
+  // Receipt to a non-party ledger: the bank is the header party, the other ledger is "in favour of" and the bank party name.
+  const rc = ctx({ ledgers: [...ctx().ledgers, { name: 'CCPS Application - Test', primary: 'Share Application Money' }] });
+  const rec = buildBankVoucher(line({ id: 'r', amount: 117456, narration: 'NEFT CR-ICIC0SF0002-TESTER-HEATRONICS-IN12609331217868' }), rc,
+    { approved: true, ledger: 'CCPS Application - Test' }, ['Payment', 'Receipt', 'Contra']);
+  assert.equal(rec.status, 'ready');
+  // The sender part decides "our own account" on money in.
+  assert.ok(suggest(line({ amount: 5000, narration: 'NEFT CR-ICIC0000002-HEATRONICS MEDICAL-HEATRONICS MEDICAL DEVICES-IN1234567890123' }), ctx()).skip);
+  const rx = bankTallyXml([rec]);
+  assert.match(rx, new RegExp(`<PARTYLEDGERNAME>${BANK}</PARTYLEDGERNAME>`));
+  assert.match(rx, /<INSTRUMENTNUMBER>IN12609331217868<\/INSTRUMENTNUMBER>/);
+  assert.match(rx, /<PAYMENTFAVOURING>CCPS Application - Test<\/PAYMENTFAVOURING>.*<BANKPARTYNAME>CCPS Application - Test<\/BANKPARTYNAME>/);
+});

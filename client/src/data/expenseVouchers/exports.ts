@@ -38,6 +38,34 @@ export function registrationXml(billedTo: string | null | undefined): string {
     + `<CMPGSTIN>${gstin}</CMPGSTIN><CMPGSTREGISTRATIONTYPE>Regular</CMPGSTREGISTRATIONTYPE><CMPGSTSTATE>${esc(state)}</CMPGSTSTATE>`;
 }
 
+/** Tally's Nature of Payment per TDS section and rate, exactly as the company's masters name them (books' exports and masters,
+ *  5 Dec 2026). 194J at 2 % = "TDS - 194J (Technical Services)" (made 5 Dec 2026 for Shopflo, BiteSpeed, IVR). 194J at 10 % =
+ *  "194J-Legal/Professional Charges". A section and rate not here gets no link. */
+export const TDS_NATURE: Record<string, string> = {
+  '194C': 'Payment to Contractor-194C',
+  '194H': 'Commission/Brokerage - 194H',
+  '194J@2': 'TDS - 194J (Technical Services)',
+  '194J@10': '194J-Legal/Professional Charges',
+};
+export const natureOf = (t: { section: string; rate: number }) =>
+  TDS_NATURE[`${t.section}@${+(t.rate * 100).toFixed(3)}`] ?? (t.section === '194J' ? undefined : TDS_NATURE[t.section]);
+
+export function tdsLinkXml(v: Voucher, partyLedger: string): string {
+  const nature = v.tds ? natureOf(v.tds) : undefined;
+  const tdsLine = v.lines.find((l) => l.key === 'tds');
+  if (!v.tds || !nature || !tdsLine) return '';
+  const expenses = v.lines.filter((l) => l.kind === 'expense');
+  // Flipkart: the TDS is on the ad lines only, so the link names the ad ledger.
+  const ads = expenses.filter((l) => /\bads?\b|advert|marketing/i.test(l.ledger));
+  const main = (ads.length ? ads : expenses).slice().sort((a, b) => b.amount - a.amount)[0];
+  const base = v.tds.base ?? v.bill.taxable;
+  return `<TAXOBJECTALLOCATIONS.LIST><CATEGORY>${esc(nature)}</CATEGORY><TAXTYPE>TDS</TAXTYPE><PARTYLEDGER>${esc(partyLedger)}</PARTYLEDGER>`
+    + (main ? `<EXPENSES>${esc(main.ledger)}</EXPENSES>` : '') + `<REFTYPE>New Ref</REFTYPE>`
+    + `<SUBCATEGORYALLOCATION.LIST><SUBCATEGORY>Income Tax</SUBCATEGORY><DUTYLEDGER>${esc(tdsLine.ledger)}</DUTYLEDGER>`
+    + `<TAXRATE>${+(v.tds.rate * 100).toFixed(3)}</TAXRATE><ASSESSABLEAMOUNT>${amt(base)}</ASSESSABLEAMOUNT><TAX>${amt(v.tds.amount)}</TAX>`
+    + `</SUBCATEGORYALLOCATION.LIST></TAXOBJECTALLOCATIONS.LIST>`;
+}
+
 export function voucherXml(v: Voucher): string {
   const party = v.lines.find((l) => l.kind === 'party');
   const partyDr = v.lines.find((l) => l.kind === 'party')?.side === 'Dr';
@@ -59,7 +87,7 @@ export function voucherXml(v: Voucher): string {
     // line of a bill = ISDEEMEDPOSITIVE Yes with a plus amount, as every exported bill shows). The amount sign keeps Dr / Cr.
     const deemed = l.kind === 'party' ? dr : !partyDr;
     return `<LEDGERENTRIES.LIST><LEDGERNAME>${esc(l.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${deemed ? 'Yes' : 'No'}</ISDEEMEDPOSITIVE>`
-      + `<ISPARTYLEDGER>${l.kind === 'party' ? 'Yes' : 'No'}</ISPARTYLEDGER><AMOUNT>${amt(dr ? -l.amount : l.amount)}</AMOUNT>${bill}</LEDGERENTRIES.LIST>`;
+      + `<ISPARTYLEDGER>${l.kind === 'party' ? 'Yes' : 'No'}</ISPARTYLEDGER><AMOUNT>${amt(dr ? -l.amount : l.amount)}</AMOUNT>${bill}${l.key === 'tds' ? tdsLinkXml(v, party?.ledger ?? '') : ''}</LEDGERENTRIES.LIST>`;
   }).join('');
   // Same layout as Tally's own export of a booked expense bill (Up series Amazon bill, 5 Dec 2026): Invoice Voucher View,
   // LEDGERENTRIES.LIST, party state + place of supply (= our registration's state), our registration and GSTIN. Voucher number = the

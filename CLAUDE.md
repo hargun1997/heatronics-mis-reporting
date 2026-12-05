@@ -922,6 +922,15 @@ bill-wise party gets New Ref = full bill + a minus New Ref for the TDS; every no
 not branch ledgers; domestic reverse charge (Porter GTA) posts NO GST / RCM lines (the expense ledger carries "reverse charge applicable");
 Amazon's default expense ledger = "Amazon Fees (Generic)" (no "Amazon Fees" ledger). Not copied: Porter's allocation that holds the RCM GST
 (₹21,527.10 / −₹1,435.10, same net) and the Meta debit note's −₹0.45 allocation (the tool writes the full note). Tally exports are UTF-16.
+**TDS link (5 Dec 2026, Bitespeed / Shopflo / Receipt / Contra exports + the 194C ones):** every 194C bill in the books carries, on the TDS
+line, `TAXOBJECTALLOCATIONS` (CATEGORY = nature of payment, TAXTYPE TDS, PARTYLEDGER, EXPENSES, REFTYPE New Ref, SUBCATEGORY Income Tax with
+DUTYLEDGER, TAXRATE, ASSESSABLEAMOUNT, TAX); `exports.ts tdsLinkXml` writes the same (`TDS_NATURE`: 194C "Payment to Contractor-194C", 194H
+"Commission/Brokerage - 194H"; Flipkart names the ad ledger and the ad lines as the base, `Voucher.tds.base`). A section and rate with no nature in the map gets no link (the export of Shopflo / Bitespeed shows only a stub on the party line with category 194H: their party masters carry
+nature 194H while the TDS ledger is 194J; Blinkit's master too, with no TDS). Never TAXNAME (an internal id).
+**194J technical (founder, 5 Dec 2026):** Tally now has nature "TDS - 194J (Technical Services)" (2 %) and ledger
+`TDS Payable - 194J(Technical Services)` (no space before the bracket). Shopflo, BiteSpeed, IVR (`Head.tdsLedger`) and any 194J 2 % bill post
+there with the link (`TDS_NATURE['194J@2']`, `natureOf`), even when past vouchers used "TDS Payable - 194J (Professional)" (10 %, nature
+"194J-Legal/Professional Charges", `194J@10`). Older bills on the Professional ledger: re-link later (Tally audit task). Calendar v8.
 TDS per head checked on the 31 Oct 2026 Day Book: 194C 2 % Meta, Google, Porter, Shiprocket, Delhivery; 194H 2 % Snapmint and Easebuzz (Easebuzz had none before). **Flipkart, Blinkit, Shopflo exports (5 Dec 2026):** Flipkart fee bill = party "Flipkart Seller Account" (not "Seller A/c"), lines Fixed
 Fees-Flipkart / Flipkart -Commision Fees / Flipkart Ad Services Fee; TDS 194C 2 % on the AD lines only (`Head.tdsOnAds`, founder 5 Dec 2026: commission and fees carry no TDS under 194-O / CBDT Circular 20/2023, ads do; the books had none); Blinkit = the state party "Blink Commerce Private Limited
 (<State>)" (found by GSTIN), NO TDS; Shopflo = 194J 2 % with paise (₹184.94). Fee-line words: "Ad",
@@ -972,7 +981,9 @@ is a party ledger (Sundry / bill-wise / bank), else the bank (an expense or a sa
 lines, No on an expense line; the bank line's BANKALLOCATIONS = DATE, INSTRUMENTDATE, BANKERSDATE, TRANSACTIONTYPE Others,
 PAYMENTFAVOURING + BANKPARTYNAME (the other ledger), INSTRUMENTNUMBER = UTR (`utrOf`: reference column, else the number after IMPS /
 UPI / NEFT / RTGS, else the longest 10+ digit run), PAYMENTMODE Transacted. Never GUID / UNIQUEREFERENCENUMBER / VOUCHERNUMBER. The
-sample had no Receipt or Contra: those still follow the Payment layout, UNVERIFIED.
+Receipt 283 export (5 Dec 2026) = the Payment layout. Contra 9 export: the paying (Cr) bank first and in PARTYLEDGERNAME,
+PAYMENTFAVOURING = the company on both bank lines, no BANKPARTYNAME. UTR keeps its bank letters ("/XUTR/HDFCH…", "…-IN1260…"). Money in:
+the sender part of "NEFT CR-<IFSC>-<sender>-<us>-…" decides "our own account" (our name as receiver is not a transfer).
 
 
 ## Book pages (founder, 4 Dec 2026)
