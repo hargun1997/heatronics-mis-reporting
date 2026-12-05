@@ -9,7 +9,7 @@ import { DataTable } from '../../components/ui/DataTable';
 import { KpiTile } from '../../components/ui/KpiTile';
 import { InfoTip } from '../../components/ui/states';
 import { confirmDialog, toast } from '../../components/ui/feedback';
-import { inrExact, inrShort } from '../../utils/money';
+import { dayLabel, inrExact, inrShort } from '../../utils/money';
 import { printHtml } from '../../utils/printHtml';
 import { cashPlan, cashXml, NOTES, pickCashLedgers, type CashLedgers } from '../../data/hrms/cash';
 import type { Payroll } from '../../data/hrms/model';
@@ -113,7 +113,7 @@ export function CashPayModal({ open, onClose, month, label, payroll, pay, settin
           <KpiTile label="Withdraw from ICICI" value={inrExact(plan.total)} sub="Rounded to ₹10 a person" />
           <KpiTile label="People" value={plan.people} sub={`Net pay ${inrShort(plan.net)}`} />
           <KpiTile label="Rounding to next month" value={inrExact(plan.carry)} sub="+ we owe · − they owe" />
-          <KpiTile label="Status" value={paid ? 'Paid' : 'Not paid'} sub={paid ? `On ${paid.paidOn}` : pay.locked ? 'Month locked' : 'Lock the month first'} tone={paid ? 'default' : 'warning'} />
+          <KpiTile label="Status" value={paid ? 'Paid' : 'Not paid'} sub={paid ? `On ${dayLabel(paid.paidOn)}` : pay.locked ? 'Month locked' : 'Lock the month first'} tone={paid ? 'default' : 'warning'} />
         </div>
         {carriedIn ? <p className="text-sm text-slate-600">This month includes {inrExact(carriedIn)} of rounding from last month (arrear or deduction).</p> : null}
 
@@ -126,9 +126,10 @@ export function CashPayModal({ open, onClose, month, label, payroll, pay, settin
         </ol>
 
         <div className="grid gap-4 lg:grid-cols-[1fr_2fr]">
-          <DataTable label="Notes to withdraw" rows={noteRows} rowKey={(r) => r.note} empty="No cash this month."
-            columns={[{ key: 'note', label: 'Note', cell: (r) => r.note }, { key: 'count', label: 'Count', num: true, cell: (r) => r.count }, { key: 'amount', label: 'Amount', num: true, cell: (r) => inrExact(r.amount) }]} />
-          <DataTable label="Cash per person" limit={40} rows={plan.rows} rowKey={(r) => r.empId} empty="No off-roll pay this month."
+          <DataTable label="Notes to withdraw" minWidth={240} rows={noteRows} rowKey={(r) => r.note} empty="No cash this month."
+            columns={[{ key: 'note', label: 'Note', cell: (r) => r.note }, { key: 'count', label: 'Count', num: true, cell: (r) => r.count }, { key: 'amount', label: 'Amount', num: true, cell: (r) => inrExact(r.amount) }]}
+            total={{ note: 'Total', count: noteRows.reduce((s, r) => s + r.count, 0), amount: inrExact(plan.total) }} />
+          <DataTable label="Cash per person" minWidth={480} limit={40} rows={plan.rows} rowKey={(r) => r.empId} empty="No off-roll pay this month."
             columns={[
               { key: 'name', label: 'Name', main: true, cell: (r) => `${r.name}${r.code ? ` (${r.code})` : ''}` },
               { key: 'net', label: 'Net', num: true, cell: (r) => inrExact(r.net) },
