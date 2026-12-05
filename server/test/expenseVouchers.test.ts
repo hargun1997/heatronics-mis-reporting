@@ -510,3 +510,20 @@ test('TDS rate follows the TDS ledger: learned 194J (Professional) = 10 %, a han
   assert.deepEqual(tdsRuleOfLedger('TDS Payable - 194H'), { section: '194H', rate: 0.02 });
   assert.equal(tdsRuleOfLedger('Freight Inward'), null);
 });
+
+test('Meta bills: voucher dated the day before the bill (spend day); a bill of the 1st belongs to the month before (founder, 5 Dec 2026)', () => {
+  const v = buildVoucher(bill({ headId: 'meta', supplierGstin: '06AABCF5150G1ZZ', billNo: 'ADS605-1', date: '2026-12-01' }), { month: '2026-11' });
+  assert.equal(v.date, '2026-11-30');
+  assert.notEqual(v.status, 'skip');
+  const xml = tallyXml([{ ...v, status: 'ready' }]);
+  assert.match(xml, /<DATE>20261130<\/DATE><REFERENCEDATE>20261201<\/REFERENCEDATE>/);
+  assert.match(xml, /<EFFECTIVEDATE>20261130<\/EFFECTIVEDATE>/);
+  const first = buildVoucher(bill({ headId: 'meta', supplierGstin: '06AABCF5150G1ZZ', billNo: 'ADS605-2', date: '2026-11-01' }), { month: '2026-11' });
+  assert.equal(first.date, '2026-10-31');
+  assert.equal(first.status, 'skip');
+  assert.equal(first.otherMonth, true);
+  assert.match(first.issues[0], /October 2026/);
+  // Other heads and Meta credit notes keep the bill date.
+  assert.equal(buildVoucher(bill({ headId: 'google', date: '2026-11-01' }), { month: '2026-11' }).date, '2026-11-01');
+  assert.equal(buildVoucher(bill({ headId: 'meta', supplierGstin: '06AABCF5150G1ZZ', date: '2026-11-05', credit: true, taxable: -10, igst: -1.8, total: -11.8 }), { month: '2026-11' }).date, '2026-11-05');
+});

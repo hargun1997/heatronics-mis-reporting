@@ -953,6 +953,11 @@ downloaded" on Expense / Bank / Salary vouchers = `components/accounts/ExportHis
 newest first, a row opens a drawer with every voucher read back from the stored XML (`data/tallySend/xmlVouchers.ts parseTallyXml`: type,
 number, date, reference, party, UTR, Dr / Cr lines, bill refs, narration; search). Tests `xmlVouchers.test.ts`, `expenseVouchers.test.ts`.
 
+**Meta bills dated the day before (founder, 5 Dec 2026):** Meta dates each bill the day after the spend, so `Head.billDayBefore` (meta) makes
+`Voucher.date` = bill date − 1 (XML DATE / EFFECTIVEDATE, send check; REFERENCEDATE keeps the bill date; credit notes keep their date). With the
+month being booked (`buildVouchers(..., month)`), a voucher dated in an earlier month (the bill of the 1st) is `otherMonth` → Not booked ("belongs
+to October"), never approved. October's books still carry each bill on its own date (rule from November). Calendar v9, handbook c27, prompt.
+
 ## Send to Tally (founder, 5 Dec 2026: "build this but keep it deactivated, I will activate it later")
 The ONLY path in the MIS that writes to Tally: `server/src/connectors/tally/send.ts` (own sender `postVoucher`; every other request still
 goes through the read-only `post()` guard). OFF by default: store `tally/write-switch {enabled}`, turned on / off only by an admin

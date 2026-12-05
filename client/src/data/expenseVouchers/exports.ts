@@ -108,7 +108,7 @@ export function voucherXml(v: Voucher): string {
   const supState = v.bill.supplierGstin && /^\d{2}/.test(v.bill.supplierGstin) ? STATE_BY_CODE[v.bill.supplierGstin.slice(0, 2)] ?? '' : '';
   const partyName = esc(party?.ledger ?? '');
   return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${esc(v.voucherType)}" ACTION="Create" OBJVIEW="Invoice Voucher View">`
-    + `<DATE>${ymd(v.bill.date)}</DATE><REFERENCEDATE>${ymd(v.bill.date)}</REFERENCEDATE>`
+    + `<DATE>${ymd(v.date ?? v.bill.date)}</DATE><REFERENCEDATE>${ymd(v.bill.date)}</REFERENCEDATE>`
     + (v.bill.supplierGstin && supState ? `<GSTREGISTRATIONTYPE>Regular</GSTREGISTRATIONTYPE>` : '')
     + (supState ? `<STATENAME>${esc(supState)}</STATENAME>` : '') + `<COUNTRYOFRESIDENCE>India</COUNTRYOFRESIDENCE>`
     + (v.bill.supplierGstin ? `<PARTYGSTIN>${esc(v.bill.supplierGstin)}</PARTYGSTIN>` : '')
@@ -118,7 +118,7 @@ export function voucherXml(v: Voucher): string {
     + `<PARTYLEDGERNAME>${partyName}</PARTYLEDGERNAME><VOUCHERNUMBER>${esc(v.bill.billNo)}</VOUCHERNUMBER><REFERENCE>${esc(v.bill.billNo)}</REFERENCE>`
     + `<CONSIGNEEGSTIN>${ours}</CONSIGNEEGSTIN>${ourState ? `<CONSIGNEESTATENAME>${esc(ourState)}</CONSIGNEESTATENAME><VCHSTATUSTAXUNIT>${esc(ourState)} Registration</VCHSTATUSTAXUNIT>` : ''}`
     + `<NARRATION>${esc(v.narration)}</NARRATION><PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW><VCHENTRYMODE>Accounting Invoice</VCHENTRYMODE>`
-    + `<EFFECTIVEDATE>${ymd(v.bill.date)}</EFFECTIVEDATE><ISINVOICE>Yes</ISINVOICE>${rows}</VOUCHER></TALLYMESSAGE>`;
+    + `<EFFECTIVEDATE>${ymd(v.date ?? v.bill.date)}</EFFECTIVEDATE><ISINVOICE>Yes</ISINVOICE>${rows}</VOUCHER></TALLYMESSAGE>`;
 }
 
 export function tallyXml(vs: Voucher[], company = TALLY_COMPANY): string {

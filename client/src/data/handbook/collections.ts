@@ -118,7 +118,7 @@ export const COLLECTIONS: CollectionDef[] = [
           'c27-amazon': { title: 'Expense · Amazon (fees, ads, TDS and TCS)', summary: 'Book Seller Fee Invoices by type to the fee ledgers, for each GSTIN. Cr Amazon Expenses (Creditors). TDS, TCS and the monthly JV.' },
           'c27-blinkit': { title: 'Expense · Blinkit (marketplace fees)', summary: 'Book the Commission, Storage and Shipping Fee invoices of each state to Blinkit Channel Fees. Cr Blink Commerce Private Limited (state).' },
           'c27-flipkart': { title: 'Expense · Flipkart (marketplace fees)', summary: 'Get the Commission Invoice from the Report centre. Book it to Flipkart Channel Fees. Cr Flipkart Seller Account.' },
-          'c27-facebook': { title: 'Expense · Facebook (Meta ads)', summary: 'Dr Meta Ads (Direct), Cr Facebook India Online Services. Domestic GST. The CA sets the TDS section.' },
+          'c27-facebook': { title: 'Expense · Facebook (Meta ads)', summary: 'Dr Meta Ads (Direct), Cr Facebook India Online Services. Domestic GST. TDS 194C 2 %. Date the voucher 1 day before the bill date: Meta bills the spend of the day before.' },
           'c27-google': { title: 'Expense · Google Ads', summary: 'Dr Google Ads (Direct), Cr Google India Pvt Ltd. Domestic GST. The CA sets the TDS section.' },
           'c27-bitespeed': { title: 'Expense · Bitespeed (Actartly)', summary: 'Dr Bitespeed Communication Charges, Cr Actartly Technology Pvt. Ltd. (Bite Speed). TDS 194J 2 % on TDS Payable - 194J(Technical Services).' },
           'c27-digistex': { title: 'Expense · Digistex', summary: 'Media buying agency. Dr Media Buying Agency - Google/FB + GST, Cr Digistex4u. Deduct TDS.' },

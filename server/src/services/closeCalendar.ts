@@ -34,7 +34,7 @@ import type { WorkTask } from './workStore.js';
 // are their own 5th task, by hand.
 // v7 (5 Dec 2026): the 3rd expense checklist says the TDS rule of each head exactly as the expense voucher tool books it (founder: tasks and
 // handbook in parity with the tool); TDS keeps the paise; BiteSpeed and IVR (invoice from Krishna) are heads of the tool.
-export const CALENDAR_VERSION = 8;
+export const CALENDAR_VERSION = 9;
 
 const H = (id: string) => `/handbook#${id}`;
 const BANKS = [
@@ -192,7 +192,7 @@ export const CALENDAR_TASKS: Partial<WorkTask>[] = [
       { id: 'easebuzz', label: 'Easebuzz', hint: 'Purchase-Expense · Dr PG Transaction Fee - Easebuzz + IGST · Cr Easebuzz Collection A/c · TDS 194H 2 % on the monthly invoice (as the books, Oct 2026)', link: H('c27-easebuzz') },
       { id: 'snapmint', label: 'Snapmint', hint: 'Invoice PDF + Working CSV · Purchase-Expense: Dr BNPL Processing Fee - Snapmint + IGST, Cr Snapmint Collection, TDS 194H 2 %', link: H('c27-snapmint') },
       { id: 'amazon', label: 'Amazon — all GSTs, TDS and TCS entries', hint: 'Download ALL seller fee invoices · Merchant VAT → selling-fee ledgers, FBA Tax Invoice → FBA ledgers, Product Ads → Amazon Ads, Credit Note → Debit Note · Cr Amazon Expenses (Creditors) · book on the GSTIN shown · fee bills: no TDS · Ads bills: TDS 194C 2 % + Dr TDS (Amazon) (Amazon pays it back)', link: H('c27-amazon') },
-      { id: 'facebook', label: 'Facebook (Meta ads)', hint: 'Billing hub → Payment activity, status Paid → download every FBADS VAT invoice · Dr Meta Ads (Direct) · Cr Facebook India Online Services Private Limited · GST · TDS 194C 2 % · Debit Notes: Meta Ads (Direct), no TDS', link: H('c27-facebook') },
+      { id: 'facebook', label: 'Facebook (Meta ads)', hint: 'Billing hub → Payment activity, status Paid → download every FBADS VAT invoice · Dr Meta Ads (Direct) · Cr Facebook India Online Services Private Limited · GST · TDS 194C 2 % · Date each voucher 1 day before the bill date (the bill of the 1st = spend of the last day of last month: book it in last month) · Debit Notes: Meta Ads (Direct), no TDS', link: H('c27-facebook') },
       { id: 'google', label: 'Google (Ads)', hint: 'Billing → Documents → one invoice per month · Dr Google Ads (Direct) · Cr Google India Pvt Ltd · GST · TDS 194C 2 %', link: H('c27-google') },
       { id: 'bitespeed', label: 'Bitespeed (Actartly)', hint: 'Invoice + Billing Breakdown (list shows ₹0 for top-ups) · Dr Bitespeed Communication Charges · Cr Actartly Technology Pvt. Ltd. (Bite Speed) · IGST · TDS 194J 2 % on TDS Payable - 194J(Technical Services) · plan lines → Bitespeed Subscription', link: H('c27-bitespeed') },
       { id: 'ivr', label: 'IVR invoice', hint: 'Ask Krishna (CX) for the monthly IVR invoice · upload it on the IVR head of Monthly expense vouchers · party and ledger to confirm' },
