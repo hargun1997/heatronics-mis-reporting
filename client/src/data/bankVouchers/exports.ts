@@ -4,10 +4,13 @@
 //    entry with BANKERSDATE = the statement date, so the line comes in already reconciled (UNVERIFIED until the first import: if
 //    Tally refuses the bank allocation, the voucher still imports without it in TallyPrime 4+). A party line that keeps bills
 //    gets Agst Ref (the open bill) or On Account. Voucher number left out: Tally numbers each series.
+//    Layout checked against the Payment vouchers of the October 2026 Day Book: statement narration as it is, UP registration
+//    tags, PAYMENTFAVOURING / BANKPARTYNAME / PAYMENTMODE Transacted / INSTRUMENTNUMBER = UTR on the bank line.
 // 2. Check guide (sheets as rows): statement vs Tally by month, the vouchers, what is left out and why.
 // Pure. Tested in server/test/bankVouchers.test.ts.
 import type { BankVoucher, MonthRow, TallyBankLine } from './model';
-import { bankFamily, balancedBank } from './model';
+import { bankFamily, balancedBank, utrOf } from './model';
+import { registrationXml } from '../expenseVouchers/exports';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 const ymd = (iso: string) => iso.replace(/-/g, '');
@@ -22,25 +25,40 @@ export function exportableBank(vs: BankVoucher[]): BankVoucher[] {
 
 export function bankVoucherXml(v: BankVoucher): string {
   const d = ymd(v.stmt.date);
-  const rows = v.lines.map((l) => {
+  const utr = utrOf(v.stmt.narration, v.stmt.ref);
+  const rows = v.lines.map((l, i) => {
+    const favouring = v.lines[1 - i]?.ledger ?? v.ledger ?? '';
     const dr = l.side === 'Dr';
     const signed = amt(dr ? -l.amount : l.amount);
     const bill = l.bill
       ? `<BILLALLOCATIONS.LIST><NAME>${esc(l.bill.name)}</NAME><BILLTYPE>${l.bill.type}</BILLTYPE><AMOUNT>${signed}</AMOUNT></BILLALLOCATIONS.LIST>`
       : '';
+    // Same tags as the bank lines of the October 2026 Day Book (no GUID / unique reference: Tally makes those).
     const bank = l.bank
       ? `<BANKALLOCATIONS.LIST><DATE>${d}</DATE><INSTRUMENTDATE>${d}</INSTRUMENTDATE><BANKERSDATE>${d}</BANKERSDATE>`
-        + `<TRANSACTIONTYPE>Others</TRANSACTIONTYPE>${v.stmt.ref ? `<INSTRUMENTNUMBER>${esc(v.stmt.ref.slice(0, 40))}</INSTRUMENTNUMBER>` : ''}`
-        + `<AMOUNT>${signed}</AMOUNT></BANKALLOCATIONS.LIST>`
+        + `<TRANSACTIONTYPE>Others</TRANSACTIONTYPE><PAYMENTFAVOURING>${esc(favouring)}</PAYMENTFAVOURING>`
+        + `${utr ? `<INSTRUMENTNUMBER>${esc(utr)}</INSTRUMENTNUMBER>` : ''}<PAYMENTMODE>Transacted</PAYMENTMODE>`
+        + `<BANKPARTYNAME>${esc(favouring)}</BANKPARTYNAME><AMOUNT>${signed}</AMOUNT></BANKALLOCATIONS.LIST>`
       : '';
+    const isParty = l.party ?? (l.bank || !!l.bill);
     return `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${esc(l.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${dr ? 'Yes' : 'No'}</ISDEEMEDPOSITIVE>`
-      + `<ISPARTYLEDGER>${l.bill ? 'Yes' : 'No'}</ISPARTYLEDGER><AMOUNT>${signed}</AMOUNT>${bill}${bank}</ALLLEDGERENTRIES.LIST>`;
+      + `<ISPARTYLEDGER>${isParty ? 'Yes' : 'No'}</ISPARTYLEDGER><AMOUNT>${signed}</AMOUNT>${bill}${bank}</ALLLEDGERENTRIES.LIST>`;
   }).join('');
-  const party = v.ledger ?? '';
+  // The books name the party in the header only when the other side is a party ledger; else the bank (Travel, salary).
+  const other = v.lines.find((l) => l.ledger === v.ledger);
+  const bankLedger = v.lines.find((l) => l.bank && l.ledger !== v.ledger)?.ledger ?? '';
+  const party = other?.party ? other.ledger : bankLedger;
   return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${esc(v.voucherType)}" ACTION="Create" OBJVIEW="Accounting Voucher View">`
-    + `<DATE>${d}</DATE><EFFECTIVEDATE>${d}</EFFECTIVEDATE><VOUCHERTYPENAME>${esc(v.voucherType)}</VOUCHERTYPENAME>`
-    + `<PARTYLEDGERNAME>${esc(party)}</PARTYLEDGERNAME><NARRATION>${esc(v.narration)}</NARRATION>`
-    + `<PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>${rows}</VOUCHER></TALLYMESSAGE>`;
+    + `<DATE>${d}</DATE><VCHSTATUSDATE>${d}</VCHSTATUSDATE><NARRATION>${esc(v.narration)}</NARRATION>`
+    + `<VOUCHERTYPENAME>${esc(v.voucherType)}</VOUCHERTYPENAME>${registrationXml(null)}`
+    + `<PARTYLEDGERNAME>${esc(party)}</PARTYLEDGERNAME><PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>`
+    + `<VCHSTATUSTAXUNIT>${esc(registrationName())}</VCHSTATUSTAXUNIT><EFFECTIVEDATE>${d}</EFFECTIVEDATE>${rows}</VOUCHER></TALLYMESSAGE>`;
+}
+
+/** "Uttar Pradesh Registration": the home registration name, read from the same helper as the header. */
+function registrationName(): string {
+  const m = />([^<]+ Registration)</.exec(registrationXml(null));
+  return m ? m[1] : '';
 }
 
 export function bankTallyXml(vs: BankVoucher[], company = TALLY_COMPANY): string {

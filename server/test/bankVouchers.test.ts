@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findHeader, mergeLines, parseStatement, readAmount, readDate, type StmtLine } from '../../client/src/data/bankVouchers/parse.ts';
 import {
-  buildBankVoucher, matchLines, monthRows, suggest, words as clientWords, type BankCtx, type TallyBankLine,
+  buildBankVoucher, matchLines, monthRows, suggest, utrOf, words as clientWords, type BankCtx, type TallyBankLine,
 } from '../../client/src/data/bankVouchers/model.ts';
 import { bankGuide, bankTallyXml, exportableBank } from '../../client/src/data/bankVouchers/exports.ts';
 import { bankLedgers, bankLines, learnRules, openBills, words as serverWords } from '../src/services/bankVouchers.ts';
@@ -163,7 +163,7 @@ test('XML: only approved vouchers, Dr negative, bank allocation with the stateme
   assert.match(xml, /<DATE>20261110<\/DATE>/);
   assert.match(xml, /<LEDGERNAME>Acme Freight Pvt Ltd<\/LEDGERNAME><ISDEEMEDPOSITIVE>Yes<\/ISDEEMEDPOSITIVE><ISPARTYLEDGER>Yes<\/ISPARTYLEDGER><AMOUNT>-11800.00<\/AMOUNT>/);
   assert.match(xml, /<BILLTYPE>Agst Ref<\/BILLTYPE>/);
-  assert.match(xml, /<LEDGERNAME>HDFC Bank 0001<\/LEDGERNAME><ISDEEMEDPOSITIVE>No<\/ISDEEMEDPOSITIVE><ISPARTYLEDGER>No<\/ISPARTYLEDGER><AMOUNT>11800.00<\/AMOUNT><BANKALLOCATIONS.LIST>.*<BANKERSDATE>20261110<\/BANKERSDATE>.*<INSTRUMENTNUMBER>N1<\/INSTRUMENTNUMBER>/);
+  assert.match(xml, /<LEDGERNAME>HDFC Bank 0001<\/LEDGERNAME><ISDEEMEDPOSITIVE>No<\/ISDEEMEDPOSITIVE><ISPARTYLEDGER>Yes<\/ISPARTYLEDGER><AMOUNT>11800.00<\/AMOUNT><BANKALLOCATIONS.LIST>.*<BANKERSDATE>20261110<\/BANKERSDATE>.*<INSTRUMENTNUMBER>N1<\/INSTRUMENTNUMBER>/);
   const guide = bankGuide(BANK, [a, b], [], []);
   assert.deepEqual(guide.map((g) => g.name), ['Steps', 'By month', 'Vouchers', 'Not in the file', 'In Tally not on statement']);
   assert.equal(guide[2].rows.length, 2);
@@ -200,4 +200,32 @@ test('server: bank ledgers, bank lines with bank date, learned rules and open bi
   assert.deepEqual(rules.LANDLORD, { 'Office Rent': 2 });
   assert.equal(rules.ACME, undefined); // seen once only
   assert.deepEqual(openBills(vs, masters), [{ party: 'Acme Freight Pvt Ltd', bill: 'AF/101', date: '2026-11-01', due: 11800 }]);
+});
+
+// --- layout of the October 2026 Day Book's Payment vouchers (synthetic names) -------------------------------------------------
+test('Payment XML = the books: statement narration, UP registration, UTR + Transacted on the bank line, party flags', () => {
+  const s = line({ id: 'p1', date: '2026-10-29', amount: -5995, narration: 'MMT/IMPS/630212708070/Acme/Acme/CNRB0019041' });
+  const v = buildBankVoucher(s, ctx(), { ledger: 'Acme Freight Pvt Ltd', approved: true });
+  assert.equal(v.narration, 'MMT/IMPS/630212708070/Acme/Acme/CNRB0019041');
+  const x = bankTallyXml([v]);
+  assert.match(x, /<GSTREGISTRATION TAXTYPE="GST" TAXREGISTRATION="09AAGCH6109J1ZE">Uttar Pradesh Registration<\/GSTREGISTRATION>/);
+  assert.match(x, /<VCHSTATUSTAXUNIT>Uttar Pradesh Registration<\/VCHSTATUSTAXUNIT>/);
+  assert.match(x, /<PARTYLEDGERNAME>Acme Freight Pvt Ltd<\/PARTYLEDGERNAME>/);
+  assert.match(x, /<INSTRUMENTNUMBER>630212708070<\/INSTRUMENTNUMBER><PAYMENTMODE>Transacted<\/PAYMENTMODE><BANKPARTYNAME>Acme Freight Pvt Ltd<\/BANKPARTYNAME><AMOUNT>5995.00<\/AMOUNT>/);
+  assert.match(x, /<LEDGERNAME>Acme Freight Pvt Ltd<\/LEDGERNAME><ISDEEMEDPOSITIVE>Yes<\/ISDEEMEDPOSITIVE><ISPARTYLEDGER>Yes<\/ISPARTYLEDGER><AMOUNT>-5995.00<\/AMOUNT>/);
+  assert.doesNotMatch(x, /VOUCHERNUMBER|GUID|UNIQUEREFERENCENUMBER/);
+  // An expense paid from the bank: the header names the bank, the expense line is not a party line (Travel & Conveyance in the books).
+  const e = buildBankVoucher(line({ id: 'p2', date: '2026-10-30', amount: -108, narration: 'UPI/111041094090/Conveyance/XX0998@ptsbi//ICIabc' }), ctx(), { ledger: 'Office Rent', approved: true });
+  const ex = bankTallyXml([e]);
+  assert.match(ex, new RegExp(`<PARTYLEDGERNAME>${BANK}</PARTYLEDGERNAME>`));
+  assert.match(ex, /<LEDGERNAME>Office Rent<\/LEDGERNAME><ISDEEMEDPOSITIVE>Yes<\/ISDEEMEDPOSITIVE><ISPARTYLEDGER>No<\/ISPARTYLEDGER>/);
+  assert.match(ex, /<INSTRUMENTNUMBER>111041094090<\/INSTRUMENTNUMBER>/);
+});
+
+test('UTR: reference column first, then the number after IMPS / UPI / NEFT, then the longest digit run', () => {
+  assert.equal(utrOf('anything', 'UTR998877'), 'UTR998877');
+  assert.equal(utrOf('MMT/IMPS/630311532534/supplier/x/UBIN0905011', ''), '630311532534');
+  assert.equal(utrOf('UPI/111041094090/Name/XX@bank', ''), '111041094090');
+  assert.equal(utrOf('BY CLG 1234567890123 ACME', ''), '1234567890123');
+  assert.equal(utrOf('SMS CHARGES', ''), '');
 });

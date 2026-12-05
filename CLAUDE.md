@@ -919,7 +919,7 @@ bill-wise party gets New Ref = full bill + a minus New Ref for the TDS; every no
 not branch ledgers; domestic reverse charge (Porter GTA) posts NO GST / RCM lines (the expense ledger carries "reverse charge applicable");
 Amazon's default expense ledger = "Amazon Fees (Generic)" (no "Amazon Fees" ledger). Not copied: Porter's allocation that holds the RCM GST
 (₹21,527.10 / −₹1,435.10, same net) and the Meta debit note's −₹0.45 allocation (the tool writes the full note). Tally exports are UTF-16.
-UNVERIFIED: head ledgers marked `confirmed: false` and the TDS rate per head (194C 2 % ads / platforms, 194H Snapmint, 194J Shopflo).
+TDS per head checked on the 31 Oct 2026 Day Book: 194C 2 % Meta, Google, Porter, Shiprocket, Delhivery; 194H 2 % Snapmint and Easebuzz (Easebuzz had none before). UNVERIFIED: Flipkart, Blinkit and Shopflo (no bill in the samples; Blinkit parties are per state, "Blink Commerce Private Limited (Haryana)" …).
 
 ## Send to Tally (founder, 5 Dec 2026: "build this but keep it deactivated, I will activate it later")
 The ONLY path in the MIS that writes to Tally: `server/src/connectors/tally/send.ts` (own sender `postVoucher`; every other request still
@@ -954,6 +954,13 @@ import). Server `routes/bankVouchers.ts` + pure `services/bankVouchers.ts` (`ban
 `learnRules`, `openBills`): `GET /context`, `GET /lines?bank=`, `GET/PUT /work/:bank` (store `bank-vouchers/<slug>`), `POST/GET
 /file/:bank(/:id)` (originals kept), `POST/GET /export/:bank(/:id)`. Statement months whose Day Books are not stored go to Check.
 Test `server/test/bankVouchers.test.ts` (synthetic data).
+**Like the books (5 Dec 2026, October Day Book 29–31 Oct):** Payment = Accounting Voucher View, narration = the bank statement
+line as it is, UP registration tags (GSTREGISTRATION / CMPGSTIN / VCHSTATUSTAXUNIT), PARTYLEDGERNAME = the party when the other side
+is a party ledger (Sundry / bill-wise / bank), else the bank (an expense or a salary ledger); ISPARTYLEDGER Yes on bank and party
+lines, No on an expense line; the bank line's BANKALLOCATIONS = DATE, INSTRUMENTDATE, BANKERSDATE, TRANSACTIONTYPE Others,
+PAYMENTFAVOURING + BANKPARTYNAME (the other ledger), INSTRUMENTNUMBER = UTR (`utrOf`: reference column, else the number after IMPS /
+UPI / NEFT / RTGS, else the longest 10+ digit run), PAYMENTMODE Transacted. Never GUID / UNIQUEREFERENCENUMBER / VOUCHERNUMBER. The
+sample had no Receipt or Contra: those still follow the Payment layout, UNVERIFIED.
 
 
 ## Book pages (founder, 4 Dec 2026)
