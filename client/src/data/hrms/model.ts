@@ -397,7 +397,7 @@ export function payRow(e: Employee, month: string, att: AttSummary, advance: num
   const issues: string[] = [];
   if (att.unmarked > 0) issues.push(`${att.unmarked} day(s) not marked.`);
   if (att.pd > days) issues.push('Paid days are more than the days in the month.');
-  if (e.type !== 'contractor' && (!e.account || !e.ifsc)) issues.push('No bank account.');
+  if (e.type === 'onroll' && (!e.account || !e.ifsc)) issues.push('No bank account.');
   if (net < 0) issues.push('Net pay is below 0. Check the advance.');
   if (rate.gross <= 0 && e.type !== 'contractor') issues.push('No salary rate.');
   return {

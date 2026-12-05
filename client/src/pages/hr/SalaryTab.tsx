@@ -12,7 +12,7 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { InfoTip, Panel, StepNo } from '../../components/ui/states';
 import { confirmDialog, toast } from '../../components/ui/feedback';
-import { inrExact, inrShort } from '../../utils/money';
+import { dayLabel, inrExact, inrShort } from '../../utils/money';
 import { loadXlsx } from '../../utils/xlsxLazy';
 import { printHtml } from '../../utils/printHtml';
 import {
@@ -23,6 +23,7 @@ import { payslipHtml } from '../../data/hrms/letters';
 import { CashPayModal } from './CashPayModal';
 import { sendToSalaryVouchers, type HrSettings, type PayMonth } from '../../data/hrms/api';
 
+const ppl = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 const FIELD = 'min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm';
 
 interface Props {
@@ -123,9 +124,9 @@ export function SalaryTab({ month, label, employees, att, payroll, pay, settings
     <div className="space-y-4">
       <input ref={fileRef} type="file" accept=".xls,.xlsx" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void compare(f); e.target.value = ''; }} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <KpiTile label="On-roll net" value={inrShort(payroll.totals.onroll.net)} sub={`${payroll.totals.onroll.people} people · gross ${inrShort(payroll.totals.onroll.gross)}`} />
-        <KpiTile label="Off-roll net" value={inrShort(payroll.totals.offroll.net)} sub={pay.cash ? `Paid in cash on ${pay.cash.paidOn}` : `${payroll.totals.offroll.people} people · paid in cash`} />
-        <KpiTile label="Contractor wages" value={inrShort(payroll.totals.contractor.net)} sub={`${payroll.totals.contractor.people} people · check the contractor bill`} />
+        <KpiTile label="On-roll net" value={inrShort(payroll.totals.onroll.net)} sub={`${ppl(payroll.totals.onroll.people)} · gross ${inrShort(payroll.totals.onroll.gross)}`} />
+        <KpiTile label="Off-roll net" value={inrShort(payroll.totals.offroll.net)} sub={pay.cash ? `Paid in cash on ${dayLabel(pay.cash.paidOn)}` : `${ppl(payroll.totals.offroll.people)} · paid in cash`} />
+        <KpiTile label="Contractor wages" value={inrShort(payroll.totals.contractor.net)} sub={`${ppl(payroll.totals.contractor.people)} · check the contractor bill`} />
         <KpiTile label="To check" value={payroll.issues} sub={pay.locked ? `Locked ${pay.lockedAt ? new Date(pay.lockedAt).toLocaleDateString('en-IN') : ''}` : 'Not locked'} tone={payroll.issues ? 'warning' : 'default'} />
       </div>
 
@@ -161,7 +162,7 @@ export function SalaryTab({ month, label, employees, att, payroll, pay, settings
               { key: 'net', label: 'Net (₹)', num: true, emph: true, cell: (r) => inrExact(r.net) },
               { key: 'st', label: 'Status', cell: (r) => (r.issues.length ? <StatusPill size="sm" toneName="warning" dot title={r.issues.join(' ')}>Check</StatusPill> : <StatusPill size="sm" toneName="positive" dot>OK</StatusPill>) },
             ]}
-            total={{ name: `${t.people} people`, gross: inrExact(t.gross), pf: inrExact(t.pf), esi: inrExact(t.esi), adv: inrExact(t.advance), net: inrExact(t.net) }} />
+            total={{ name: ppl(t.people), gross: inrExact(t.gross), pf: inrExact(t.pf), esi: inrExact(t.esi), adv: inrExact(t.advance), net: inrExact(t.net) }} />
         </Panel>
         <Panel title="Next steps">
           <ol className="space-y-2 text-sm text-slate-800">
@@ -173,7 +174,7 @@ export function SalaryTab({ month, label, employees, att, payroll, pay, settings
             <li className="flex gap-2"><StepNo n={6} />Contractor: check the contractor bill against this total.</li>
           </ol>
           <Button className="mt-3 w-full" variant="primary" icon={<ArrowRight size={16} />} disabled={!payroll.byType.onroll.length} onClick={() => void send()}>Send on-roll to Salary vouchers</Button>
-          {pay.sentToVouchers && <p className="mt-2 text-xs text-slate-600">Sent {new Date(pay.sentToVouchers.at).toLocaleString('en-IN')} · {pay.sentToVouchers.people} people</p>}
+          {pay.sentToVouchers && <p className="mt-2 text-xs text-slate-600">Sent {new Date(pay.sentToVouchers.at).toLocaleString('en-IN')} · {ppl(pay.sentToVouchers.people)}</p>}
         </Panel>
       </div>
 
@@ -195,6 +196,7 @@ export function SalaryTab({ month, label, employees, att, payroll, pay, settings
                 <label className="block"><span className="text-xs text-slate-600">Other deduction (₹)</span><input type="number" className={FIELD} disabled={pay.locked} value={adj.otherDed || ''} onChange={(e) => setAdj({ otherDed: Number(e.target.value) || 0 })} /></label>
                 <label className="col-span-2 block"><span className="text-xs text-slate-600">Why</span><input className={FIELD} disabled={pay.locked} value={adj.note ?? ''} onChange={(e) => setAdj({ note: e.target.value })} /></label>
               </div>
+              {row && carryIn[row.empId] ? <p className="text-xs text-slate-600">{carryIn[row.empId] > 0 ? `Arrear includes ${inrExact(carryIn[row.empId])}` : `Other deduction includes ${inrExact(-carryIn[row.empId])}`} of rounding from last month's cash pay.</p> : null}
               <p className="text-xs text-slate-600">Advances are set on the Advances tab. Paid days come from the Attendance tab.</p>
             </div>);
         })()}
