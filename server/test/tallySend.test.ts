@@ -132,3 +132,12 @@ test('every voucher the tools would send passes the create-only guard (expense s
   assert.equal(si.length, 2);
   for (const i of si) { assert.doesNotThrow(() => S.assertVoucherCreateOnly(i.xml)); assert.equal(i.date, '2026-11-30'); }
 });
+
+test('a live read is the truth: a voucher the MIS sent before and someone deleted in Tally is sent again', async () => {
+  const log = await S.runSend({ host: 'x' } as never, 'expense', '2026-11', [item({ key: 'a', ref: 'INV-DEL', amount: 500 })], 'x', {
+    pull: async () => [], post: async () => ({ created: 1, altered: 0, deleted: 0, errors: 0, exceptions: 0, lastVchId: '1', messages: [] }),
+    now: Date.now, lock: <T>(fn: () => Promise<T>) => fn(), save: async () => undefined,
+    sent: async () => [tv({ reference: 'INV-DEL', lines: [{ ledger: 'Test Supplier', amount: 500 }] })],
+  });
+  assert.equal(log.items[0].status, 'created');
+});
