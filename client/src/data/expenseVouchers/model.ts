@@ -34,6 +34,8 @@ export interface Head {
   /** How the bill is settled: against a creditor, a collection ledger (fee taken from a payout), a prepaid wallet, or paid. */
   settle: Settle;
   tds?: { section: string; rate: number };
+  /** TDS ledger that wins over what past vouchers used (a head moved to a new ledger). */
+  tdsLedger?: string;
   /** Transporter (GTA) bills: GST on reverse charge when the bill charges none. */
   rcm?: boolean;
   /** Reverse charge rate when the bill says GST is payable by us (GTA 5 %). Default 18 %. */
@@ -51,6 +53,10 @@ export interface Head {
 
 // Ledgers and voucher type per head = the Accounts Handbook's booking rules (3rd "Book all expense invoices" checklist, handbook c27).
 // They are only a first guess: a name is matched to the Tally masters (`resolveLedger`), and the party's own past vouchers win.
+/** Technical services 194J at 2 % (founder, 5 Dec 2026): own ledger + nature in Tally; Shopflo, BiteSpeed, IVR from now on. The older
+ *  bills on "TDS Payable - 194J (Professional)" are re-linked later (Tally audit task). */
+export const TDS_194J_TECH = 'TDS Payable - 194J(Technical Services)';
+
 export const HEADS: Head[] = [
   { id: 'amazon', tdsRecover: 'TDS (Amazon)', label: 'Amazon', files: 'Fee and Ads invoices', partyLedger: 'Amazon Expenses (Creditors)', expenseLedger: 'Amazon Fees (Generic)', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller Account', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, tdsOnAds: true, confirmed: true },
@@ -62,13 +68,13 @@ export const HEADS: Head[] = [
   { id: 'shiprocket', label: 'Shiprocket', files: 'Freight invoices', partyLedger: 'ShipRocket Collection', expenseLedger: 'Freight Charges (Shiprocket)', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'delhivery', label: 'Delhivery', files: 'Freight invoices', partyLedger: 'Delhivery Limited', expenseLedger: 'Warranty Shipping - DelhiveryOne', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'porter', label: 'Porter', files: 'Monthly tax invoice', partyLedger: 'Porter', expenseLedger: 'Freight Inward - Porter/Transport', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, rcmRate: 0.05, confirmed: true },
-  { id: 'shopflo', label: 'Shopflo', files: 'Monthly invoice', partyLedger: 'SHOPFLO TECHNOLOGIES PVT LTD', expenseLedger: 'Checkout Fee - Shopflo', settle: 'creditor', tds: { section: '194J', rate: 0.02 }, confirmed: true },
+  { id: 'shopflo', label: 'Shopflo', files: 'Monthly invoice', partyLedger: 'SHOPFLO TECHNOLOGIES PVT LTD', expenseLedger: 'Checkout Fee - Shopflo', settle: 'creditor', tds: { section: '194J', rate: 0.02 }, tdsLedger: TDS_194J_TECH, confirmed: true },
   // BiteSpeed (WhatsApp marketing; books Apr–Nov 2026): Purchase-Expense, Dr Bitespeed Communication Charges + IGST 18 %, TDS 194J 2 %,
   // Cr the bill-wise party "Actartly Technology Pvt. Ltd. (Bite Speed)" (Karnataka). Plan / subscription lines → "Bitespeed Subscription".
-  { id: 'bitespeed', label: 'BiteSpeed', files: 'Invoice and Billing Breakdown (WhatsApp credits, plan)', partyLedger: 'Actartly Technology Pvt. Ltd. (Bite Speed)', expenseLedger: 'Bitespeed Communication Charges', extraLedgers: ['Bitespeed Subscription'], settle: 'creditor', tds: { section: '194J', rate: 0.02 }, confirmed: true },
+  { id: 'bitespeed', label: 'BiteSpeed', files: 'Invoice and Billing Breakdown (WhatsApp credits, plan)', partyLedger: 'Actartly Technology Pvt. Ltd. (Bite Speed)', expenseLedger: 'Bitespeed Communication Charges', extraLedgers: ['Bitespeed Subscription'], settle: 'creditor', tds: { section: '194J', rate: 0.02 }, tdsLedger: TDS_194J_TECH, confirmed: true },
   // IVR (customer calls; founder 5 Dec 2026: "IVR solutions invoices … take from Krishna"). NOT in the books yet: party = the telecom
   // creditor made in Tally (Cityline, 0 vouchers), expense ledger to create; TDS section for the CA. confirmed: false until a first bill.
-  { id: 'ivr', label: 'IVR', files: 'Monthly IVR invoice (Krishna, CX, sends it)', partyLedger: 'Cityline Telecommunications Private Limited', expenseLedger: 'IVR Charges', settle: 'creditor', tds: { section: '194J', rate: 0.02 }, confirmed: false },
+  { id: 'ivr', label: 'IVR', files: 'Monthly IVR invoice (Krishna, CX, sends it)', partyLedger: 'Cityline Telecommunications Private Limited', expenseLedger: 'IVR Charges', settle: 'creditor', tds: { section: '194J', rate: 0.02 }, tdsLedger: TDS_194J_TECH, confirmed: false },
   { id: 'other', label: 'Other bills', files: 'Any other expense bill', partyLedger: 'Read from the bill', expenseLedger: 'Picked from past vouchers', settle: 'creditor', confirmed: false },
 ];
 /** The 'Other bills' head has no expense ledger of its own: the party's past vouchers give it, else a person picks it. */
@@ -515,7 +521,9 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   const tdsBase = adBase ?? b.taxable;
   const tdsAmount = (rate: number) => Math.floor(tdsBase * rate * 100 + 1e-6) / 100;
   const tds = tdsRule ? { ...tdsRule, amount: tdsAmount(tdsRule.rate), base: r2(tdsBase) } : null;
-  if (tds) add('Cr', 'tds', 'tds', (o.tds === undefined ? b.learned?.tdsLedger : undefined) ?? t?.tds[tds.section] ?? `TDS Payable ${tds.section}`, tds.amount);
+  // 194J at 2 % = technical services: always the technical ledger (the learned one is the old 10 % professional ledger).
+  const techJ = tds?.section === '194J' && Math.abs(tds.rate - 0.02) < 1e-9;
+  if (tds) add('Cr', 'tds', 'tds', (techJ ? head.tdsLedger ?? TDS_194J_TECH : undefined) ?? (o.tds === undefined ? head.tdsLedger ?? b.learned?.tdsLedger : undefined) ?? t?.tds[tds.section] ?? `TDS Payable ${tds.section}`, tds.amount);
   // Amazon ADS bills: Amazon pays the TDS back, so the books debit "TDS (Amazon)" and the party keeps the full bill.
   const recover = tds && head.tdsRecover ? head.tdsRecover : undefined;
   if (tds && recover) add('Dr', 'tds-recover', 'tds', recover, tds.amount);

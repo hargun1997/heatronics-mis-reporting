@@ -38,21 +38,20 @@ export function registrationXml(billedTo: string | null | undefined): string {
     + `<CMPGSTIN>${gstin}</CMPGSTIN><CMPGSTREGISTRATIONTYPE>Regular</CMPGSTREGISTRATIONTYPE><CMPGSTSTATE>${esc(state)}</CMPGSTSTATE>`;
 }
 
-/** Tally's Nature of Payment per TDS section, exactly as the company's masters name them (seen on the books' exports, 5 Dec 2026). A
- *  section not here gets no TDS link, as the books do it. 194J is left out on purpose: the only 194J nature in Tally is
- *  "194J-Legal/Professional Charges" at 10 % (ledger "TDS Payable - 194J (Professional)"), but our 194J bills (Shopflo, BiteSpeed, IVR)
- *  are technical services at 2 %, booked in the books with no link (Bitespeed No. 81: ₹173 on ₹8,674.71). A link to the 10 % nature would
- *  make Tally recompute 10 % on re-accept. */
+/** Tally's Nature of Payment per TDS section and rate, exactly as the company's masters name them (books' exports and masters,
+ *  5 Dec 2026). 194J at 2 % = "TDS - 194J (Technical Services)" (made 5 Dec 2026 for Shopflo, BiteSpeed, IVR). 194J at 10 % =
+ *  "194J-Legal/Professional Charges". A section and rate not here gets no link. */
 export const TDS_NATURE: Record<string, string> = {
   '194C': 'Payment to Contractor-194C',
   '194H': 'Commission/Brokerage - 194H',
+  '194J@2': 'TDS - 194J (Technical Services)',
+  '194J@10': '194J-Legal/Professional Charges',
 };
+export const natureOf = (t: { section: string; rate: number }) =>
+  TDS_NATURE[`${t.section}@${+(t.rate * 100).toFixed(3)}`] ?? (t.section === '194J' ? undefined : TDS_NATURE[t.section]);
 
-/** The TDS link on the TDS line, as on every 194C bill the books exported (Meta, Porter, Shiprocket, Delhivery, Amazon ADS): nature of
- *  payment, deductee (party), expense ledger, rate, amount the TDS is on and the TDS. Without it the TDS sits in the ledger but not in
- *  Tally's TDS reports (26Q / Form 140). */
 export function tdsLinkXml(v: Voucher, partyLedger: string): string {
-  const nature = v.tds ? TDS_NATURE[v.tds.section] : undefined;
+  const nature = v.tds ? natureOf(v.tds) : undefined;
   const tdsLine = v.lines.find((l) => l.key === 'tds');
   if (!v.tds || !nature || !tdsLine) return '';
   const expenses = v.lines.filter((l) => l.kind === 'expense');

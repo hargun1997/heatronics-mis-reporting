@@ -421,10 +421,16 @@ test('TDS link (Tally exports 5 Dec 2026): a 194C / 194H bill carries the nature
   assert.equal(xml.match(/TAXOBJECTALLOCATIONS\.LIST>/g)?.length, 2);
   const snap = buildVoucher(bill({ headId: 'snapmint', taxable: 1619.78, igst: 291.56, total: 1911.34 }));
   assert.match(X.voucherXml(snap), /<CATEGORY>Commission\/Brokerage - 194H<\/CATEGORY>/);
-  // A section with no known nature name (194J) gets no link; a bill with no TDS gets none.
-  const shopflo = buildVoucher(bill({ headId: 'shopflo', taxable: 9247, igst: 1664.46, total: 10911.46 }));
-  assert.ok(shopflo.tds);
-  assert.doesNotMatch(X.voucherXml(shopflo), /TAXOBJECTALLOCATIONS/);
+  // 194J 2 % (Shopflo, BiteSpeed, IVR) = the technical ledger and nature, even when past vouchers used the professional ledger.
+  const learnedJ = { partyLedger: 'SHOPFLO TECHNOLOGIES PVT LTD', partyHow: 'gstin', pastVouchers: 8, tdsLedger: 'TDS Payable - 194J (Professional)', expenseLedgers: [{ ledger: 'Checkout Fee - Shopflo', count: 8 }] } as never;
+  const shopflo = buildVoucher(bill({ headId: 'shopflo', taxable: 9247, igst: 1664.46, total: 10911.46, learned: learnedJ }));
+  const sx = X.voucherXml(shopflo);
+  assert.match(sx, /<LEDGERNAME>TDS Payable - 194J\(Technical Services\)<\/LEDGERNAME>/);
+  assert.match(sx, /<CATEGORY>TDS - 194J \(Technical Services\)<\/CATEGORY>.*<TAXRATE>2<\/TAXRATE><ASSESSABLEAMOUNT>9247\.00<\/ASSESSABLEAMOUNT><TAX>184\.94<\/TAX>/);
+  assert.doesNotMatch(sx, /Professional/);
+  for (const h of ['bitespeed', 'ivr']) assert.equal(buildVoucher(bill({ headId: h })).lines.find((l) => l.key === 'tds')?.ledger, 'TDS Payable - 194J(Technical Services)');
+  assert.equal(X.natureOf({ section: '194J', rate: 0.1 }), '194J-Legal/Professional Charges');
+  assert.equal(X.natureOf({ section: '194J', rate: 0.05 }), undefined);
   assert.doesNotMatch(X.voucherXml(buildVoucher(bill({ headId: 'blinkit' }))), /TAXOBJECTALLOCATIONS/);
 });
 

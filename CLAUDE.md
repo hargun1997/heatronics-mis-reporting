@@ -925,9 +925,12 @@ Amazon's default expense ledger = "Amazon Fees (Generic)" (no "Amazon Fees" ledg
 **TDS link (5 Dec 2026, Bitespeed / Shopflo / Receipt / Contra exports + the 194C ones):** every 194C bill in the books carries, on the TDS
 line, `TAXOBJECTALLOCATIONS` (CATEGORY = nature of payment, TAXTYPE TDS, PARTYLEDGER, EXPENSES, REFTYPE New Ref, SUBCATEGORY Income Tax with
 DUTYLEDGER, TAXRATE, ASSESSABLEAMOUNT, TAX); `exports.ts tdsLinkXml` writes the same (`TDS_NATURE`: 194C "Payment to Contractor-194C", 194H
-"Commission/Brokerage - 194H"; Flipkart names the ad ledger and the ad lines as the base, `Voucher.tds.base`). A section with no matching nature
-(194J: Tally's only 194J nature is "194J-Legal/Professional Charges" at 10 %, our 194J bills are technical at 2 %, booked with no link) gets no link (the export of Shopflo / Bitespeed shows only a stub on the party line with category 194H: their party masters carry
+"Commission/Brokerage - 194H"; Flipkart names the ad ledger and the ad lines as the base, `Voucher.tds.base`). A section and rate with no nature in the map gets no link (the export of Shopflo / Bitespeed shows only a stub on the party line with category 194H: their party masters carry
 nature 194H while the TDS ledger is 194J; Blinkit's master too, with no TDS). Never TAXNAME (an internal id).
+**194J technical (founder, 5 Dec 2026):** Tally now has nature "TDS - 194J (Technical Services)" (2 %) and ledger
+`TDS Payable - 194J(Technical Services)` (no space before the bracket). Shopflo, BiteSpeed, IVR (`Head.tdsLedger`) and any 194J 2 % bill post
+there with the link (`TDS_NATURE['194J@2']`, `natureOf`), even when past vouchers used "TDS Payable - 194J (Professional)" (10 %, nature
+"194J-Legal/Professional Charges", `194J@10`). Older bills on the Professional ledger: re-link later (Tally audit task). Calendar v8.
 TDS per head checked on the 31 Oct 2026 Day Book: 194C 2 % Meta, Google, Porter, Shiprocket, Delhivery; 194H 2 % Snapmint and Easebuzz (Easebuzz had none before). **Flipkart, Blinkit, Shopflo exports (5 Dec 2026):** Flipkart fee bill = party "Flipkart Seller Account" (not "Seller A/c"), lines Fixed
 Fees-Flipkart / Flipkart -Commision Fees / Flipkart Ad Services Fee; TDS 194C 2 % on the AD lines only (`Head.tdsOnAds`, founder 5 Dec 2026: commission and fees carry no TDS under 194-O / CBDT Circular 20/2023, ads do; the books had none); Blinkit = the state party "Blink Commerce Private Limited
 (<State>)" (found by GSTIN), NO TDS; Shopflo = 194J 2 % with paise (₹184.94). Fee-line words: "Ad",
