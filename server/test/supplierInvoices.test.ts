@@ -86,6 +86,15 @@ test('duplicateBills: same supplier + bill no. booked twice', () => {
   assert.equal(d.length, 1); assert.equal(d[0].invoiceNo, 'INV-1'); assert.equal(d[0].voucherNos.length, 2);
 });
 
+test('duplicateBills: a Tranzact TDS journal and its purchase bill are one bill', () => {
+  const base = { key: 'k', month: '2026-11', date: '2026-11-02', supplier: 'SR Enterprises', pan: '', gstin: '', invoiceNo: '130', invoiceDate: '', taxable: 4860, igst: 0, cgst: 0, sgst: 0, cess: 0, tdsLedger: '', tds: 0, total: 4860, payable: 4860, partyTds: '', narration: '' };
+  const rows = [
+    { ...base, voucherType: 'Purchase-Job Work', voucherNo: '9', ledgers: 'Job Work Charges' },
+    { ...base, key: 'j', voucherType: 'Journal', voucherNo: '6', ledgers: 'Job work (TDS journal from Tranzact)', tds: 49 },
+  ];
+  assert.equal(duplicateBills(rows as never).length, 0);
+});
+
 const at = (iso: string) => Date.parse(iso);
 test('syncDue: daily once after 10:00 IST, retry after 50 min, month end from the 5th', () => {
   const s0: TdsSyncState = { ...EMPTY_SYNC, finalFor: { '2026-10': '2026-11-05T06:00:00Z' } };
@@ -104,13 +113,13 @@ test('syncDue: daily once after 10:00 IST, retry after 50 min, month end from th
   assert.equal(addMonth('2026-01', -1), '2025-12');
 });
 
-test('passMonths: the whole FY from April, this month first, only months not read since the pass began', () => {
+test('passMonths: the whole FY from April, this month and last month first, only months not read since the pass began', () => {
   const now = at('2026-11-22T06:00:00Z');
   const start = '2026-11-22T05:00:00Z';
-  assert.deepEqual(passMonths(now, {}, start), ['2026-11', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10']);
+  assert.deepEqual(passMonths(now, {}, start), ['2026-11', '2026-10', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09']);
   // Nov and Apr read after the pass began; May read before it (old copy) → still to read.
   const asOf = { '2026-11': '2026-11-22T05:10:00Z', '2026-04': '2026-11-22T05:20:00Z', '2026-05': '2026-11-20T09:00:00Z' };
-  assert.deepEqual(passMonths(now, asOf, start), ['2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10']);
+  assert.deepEqual(passMonths(now, asOf, start), ['2026-10', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09']);
   const all = Object.fromEntries(['04', '05', '06', '07', '08', '09', '10', '11'].map((m) => [`2026-${m}`, '2026-11-22T05:30:00Z']));
   assert.deepEqual(passMonths(now, all, start), []);
   // A pass in progress resumes 10 min after a good run, 50 min after a failed one, even after today's good sync.
@@ -118,6 +127,9 @@ test('passMonths: the whole FY from April, this month first, only months not rea
   assert.equal(syncDue(now, p).due, true);
   assert.equal(syncDue(at('2026-11-22T05:55:00Z'), p).due, false);
   assert.equal(syncDue(now, { ...p, lastError: 'fetch failed' }).due, false);
+  // A failed run while the poll still reaches Tally goes on at the normal pace (no 50 min wait).
+  assert.equal(syncDue(now, { ...p, lastError: 'fetch failed' }, '2026-11-22T05:40:00Z').due, true);
+  assert.equal(syncDue(now, { ...p, lastError: 'fetch failed' }, '2026-11-22T03:00:00Z').due, false);
 });
 
 test('invoiceSheet / monthSheets: header, totals, removed bills apart', () => {
@@ -179,6 +191,10 @@ test('tdsReportSheet: the accounts team layout (blocks, headers, totals, summary
 test('offline: retries until Tally answers, then catches up the missed months', () => {
   const down: TdsSyncState = { ...EMPTY_SYNC, lastOkAt: '2026-11-25T06:00:00Z', lastOkDay: '2026-11-25', lastTryAt: '2026-12-09T06:00:00Z', lastError: 'fetch failed', finalFor: {} };
   assert.equal(tallyOffline(down), true);
+  // Tally answered the poll in the last hour: the sync failed, Tally is not offline.
+  const t = Date.parse(down.lastTryAt!);
+  assert.equal(tallyOffline(down, new Date(t - 10 * 60_000).toISOString(), t), false);
+  assert.equal(tallyOffline(down, new Date(t - 3 * 3_600_000).toISOString(), t), true);
   assert.equal(tallyOffline({ ...down, lastOkAt: '2026-12-09T06:00:00Z', lastError: null }), false);
   // 10 Dec: month-end of Nov still pending (Tally was closed from the 5th) → due again 50 min after each failed try.
   const due = syncDue(at('2026-12-09T07:00:00Z'), down);

@@ -53,9 +53,9 @@ router.get('/', h(async (req, res) => {
 const syncInfo = async () => {
   const [s, reachedAt] = await Promise.all([readSyncState(), tallyReachedAt()]);
   const now = Date.now();
-  const due = syncDue(now, s);
+  const due = syncDue(now, s, reachedAt);
   const left = await passLeft(s);
-  return { sync: s, running: syncRunning(), reachedAt, nextWhy: due.why, offline: tallyOffline(s), waiting: [...waitingFor(now, s), ...(left.length ? [`full-year re-read: ${left.length} month(s) left`] : [])], passLeft: left };
+  return { sync: s, running: syncRunning(), reachedAt, nextWhy: due.why, offline: tallyOffline(s, reachedAt, now), waiting: [...waitingFor(now, s), ...(left.length ? [`full-year re-read: ${left.length} month(s) left`] : [])], passLeft: left };
 };
 
 router.get('/invoices', h(async (req, res) => {

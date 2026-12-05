@@ -54,7 +54,7 @@ SSRF (`connectors/safeUrl.ts`): the Tally host may not be internal (metadata ser
   `App.tsx` + a line in nav/config; `server/test/nav.test.ts` checks both.
 - **Simplified structure (founder, 11 Nov 2026: "text overload… a page should not be more than 2 scrolls… modals, pills and menus";
   plan `/home/claude/ember/simplify/MIS-PLAN.md`):** **Home = Today** (`HOME`). Sidebar = 4 sections, 14 pages, no Tools section:
-  Reporting (Today · Live MIS · AI insights) · Accounts (Tasks · Book an invoice · Bulk payments · TDS · Cash runway · Tally health ·
+  Reporting (Today · Live MIS · AI insights) · Accounts (Tasks · Book voucher · Bulk payments · TDS · GST refund · Cash runway · Tally health ·
   Handbook) · Planning (5-year plan · Round planner · Price floors; Round planner in the menu per founder) · Admin (Setup). Not in the sidebar (palette + a button on the page they belong to):
   Send report (Live MIS header), People and reminders (Tasks gear, Setup header), Data rulebook
   (Live MIS About popover), Amazon to Tranzact. Removed: Month close (old) page (`/reporting/mis/close` → Setup), All tools hub
@@ -423,11 +423,17 @@ SSRF (`connectors/safeUrl.ts`): the Tally host may not be internal (metadata ser
   spans runs (Tally answers one day per request, 240 s per run, `pullBooks` resumes partial months) and resumes 10 min after a good run
   (`RESUME_MS`), 50 min after a failed one; it is a good sync only when every FY month was read after the pass began (then `lastOkDay`,
   and `finalFor[last month]` when the pass began on / after the 5th). Tally answers only while TallyPrime is open on the host, so a failed
-  try retries every 50 min (06:00–23:00 IST); the page shows "Tally offline, showing last synced data as of <date>" + what is waiting
+  try retries every 50 min (06:00–23:00 IST) only when Tally is closed (Tally reached in the last hour = go on at the 10 min pace);
+  **5 Dec 2026 (founder: "TDS is not live"; last good full pass was 22 Nov):** the scheduler fires every 15 min (was hourly: a pass
+  of ~240 Day Book days needed 6–12 hourly runs), `passMonths` reads this month, then last month, then April up; "Tally offline" only when
+  the last try failed AND Tally answered nothing in the last hour (`tallyOffline(s, reachedAt)`), else a "The last sync stopped: <error>"
+  line; the header pill shows when this month's bills were read. The page shows "Tally offline, showing last synced data as of <date>" + what is waiting
   (`tallyOffline`, `waitingFor`, "full-year re-read: N month(s) left" from `passLeft`); an empty or cut answer never replaces stored books.
   **button** "Sync with Tally" (`POST /api/tds/sync`, waits 25 s then the page polls `GET /api/tds/sync`). Scheduled caller: `POST /api/tds/sync/run` (open path, token
-  `mis-auto-pull-token`, counts only), GitHub Actions hourly 06:37–22:37 IST. Page: TDS → Invoices tab (tiles, "Booked twice?", rows,
-  drawer with the change log), Tally `FreshnessPill` in the header. **Download TDS report** = the accounts team's file layout ("Tds Report
+  `mis-auto-pull-token`, counts only), GitHub Actions hourly 06:37–22:37 IST. Page: TDS → TDS bills tab (founder, 5 Dec 2026: only TDS bills; client `data/tds/invoices.ts tdsBills`: a Tranzact TDS journal
+  folds into its purchase bill, goods purchases (Purchase-RM / Capital / STR), credit notes without TDS and journals of parties with no
+  TDS nature left out; tiles TDS bills · TDS on bills · No TDS booked · Changed; "Booked twice?" skips TDS journal + bill pairs
+  (`isTdsJournal`); drawer with the change log), Tally `FreshnessPill` in the header. **Download TDS report** = the accounts team's file layout ("Tds Report
   Oct 2026-27.xlsx", sheet "October-2026"; `tdsFormats.ts tdsReportSheet`): ONE sheet per month named `<Month>-<YYYY>`, title rows
   "HEATRONICS MEDICAL DEVICES (P) LTD" / "Month <Month-YY>", blocks in order 194C job work @1 % (PAN 4th letter P / H, else booked rate
   < 1.5 %) · 194C others @2 % · 194H · 194I rent · 194J professional (+ "OTHER SECTIONS" only when a month has 194Q / 194A / 192 …),
@@ -703,7 +709,7 @@ blocks and "<name> (new)". After the answer `checkLedgers` lists table ledgers n
 Phones: Photo button (`capture="environment"`); every photo is drawn upright at ≤ 2000 px JPEG 0.85 before it is sent (`bookingClient.ts
 shrinkImage`; Claude's image limit is 5 MB). Test `server/test/bookingEvidence.test.ts` (synthetic data).
 
-## GST refund (`/accounts/gst-refund`, founder 23 Nov 2026; opens from TDS → "GST refund", palette-only)
+## GST refund (`/accounts/gst-refund`, founder 23 Nov 2026; own sidebar item under Accounts since 5 Dec 2026, no longer a TDS button)
 Inverted duty refund (section 54(3)(ii), Rule 89(5) as substituted by Notification 05/2026-CT, in force 1 Nov 2026), one month at a time,
 READ ONLY from the STORED Day Books (the hourly TDS sync re-reads the whole FY, so the claim recalculates live). Pure engine
 `server/src/services/gstRefund.ts buildRefundMonth` (test `server/test/gstRefund.test.ts`): home GSTIN only (a voucher type or GST ledger

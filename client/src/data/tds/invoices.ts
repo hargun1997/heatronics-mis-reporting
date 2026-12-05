@@ -28,6 +28,59 @@ export interface InvoicesApi extends SyncInfo {
 export const rowSection = (r: Pick<InvoiceRow, 'tdsLedger' | 'tds'>) => (r.tds > 0 && r.tdsLedger ? sectionOf(r.tdsLedger) : '');
 export const rowRate = (r: Pick<InvoiceRow, 'tds' | 'taxable'>) => (r.tds > 0 && r.taxable > 0 ? Math.round((r.tds / r.taxable) * 10_000) / 100 : null);
 
+/** A Journal that only books the TDS of a purchase bill (Tranzact job work). Same rule as the server's isTdsJournal. */
+export const isTdsJournal = (r: Pick<InvoiceRow, 'voucherType' | 'ledgers'>) => /journal/i.test(r.voucherType) && /TDS journal/i.test(r.ledgers);
+/** Goods bought (raw material, capital goods, own stock transfers): no TDS on these, so they stay off the TDS page. */
+const GOODS = /purchase\s*-?\s*(rm|raw|capital|str|stock|goods)/i;
+/** A bill that belongs on the TDS page: TDS booked on it, a service / expense bill (TDS is due on every one), or a party whose
+ *  Tally master has a TDS nature. Goods purchases, credit notes without TDS and salary journals are left out. */
+const GOODS_LEDGER = /^(rm purchases?|raw material|asset|additional charges - purchase|round-?off)/i;
+const isGoods = (r: InvoiceRow) => GOODS.test(r.voucherType)
+  || (/^purchase$/i.test(r.voucherType.trim()) && r.ledgers.split(',').every((l) => GOODS_LEDGER.test(l.trim())));
+export const tdsRelevant = (r: InvoiceRow) => r.tds > 0
+  || (!isGoods(r) && !/debit note/i.test(r.voucherType) && (/purchase/i.test(r.voucherType) || !!r.partyTds.trim()));
+
+/**
+ * The TDS page's bill list (founder, 5 Dec 2026: "the invoices should only be related to TDS"): a Tranzact TDS journal is
+ * folded into its purchase bill (same supplier + bill no.; one row with the TDS on it), then only TDS bills are kept.
+ */
+export function tdsBills(rows: InvoiceRow[]): InvoiceRow[] {
+  const no = (s: string) => s.trim().toLowerCase().replace(/^0+/, '');
+  const key = (r: InvoiceRow) => `${r.supplier.trim().toLowerCase()}|${r.status}|${no(r.invoiceNo)}`;
+  const bills = new Map<string, InvoiceRow>();
+  for (const r of rows) if (r.invoiceNo.trim() && /purchase/i.test(r.voucherType) && !bills.has(key(r))) bills.set(key(r), r);
+  const add = new Map<string, { tds: number; ledger: string }>();
+  const folded = new Set<string>();
+  for (const j of rows) {
+    if (!isTdsJournal(j) || !j.invoiceNo.trim()) continue;
+    const b = bills.get(key(j));
+    if (!b || b.tds > 0) continue;
+    const a = add.get(b.key) ?? { tds: 0, ledger: j.tdsLedger };
+    add.set(b.key, { tds: a.tds + j.tds, ledger: a.ledger || j.tdsLedger });
+    folded.add(j.key);
+  }
+  return rows.filter((r) => !folded.has(r.key)).map((r) => {
+    const a = add.get(r.key);
+    return a ? { ...r, tds: Math.round((r.tds + a.tds) * 100) / 100, tdsLedger: r.tdsLedger || a.ledger, payable: Math.round((r.payable - a.tds) * 100) / 100 } : r;
+  }).filter(tdsRelevant);
+}
+
+/** Tiles of the TDS bill list. */
+export function tdsBillSummary(rows: InvoiceRow[]) {
+  const live = rows.filter((r) => r.status === 'active');
+  return {
+    bills: live.length,
+    parties: new Set(live.map((r) => r.supplier.trim().toLowerCase())).size,
+    taxable: Math.round(live.reduce((s, r) => s + r.taxable, 0)),
+    tds: Math.round(live.reduce((s, r) => s + r.tds, 0) * 100) / 100,
+    withTds: live.filter((r) => r.tds > 0).length,
+    noTds: live.filter((r) => !(r.tds > 0)).length,
+    noTdsTaxable: Math.round(live.filter((r) => !(r.tds > 0)).reduce((s, r) => s + r.taxable, 0)),
+    edited: live.filter((r) => r.changes.some((c) => c.field !== 'status')).length,
+    removed: rows.length - live.length,
+  };
+}
+
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { credentials: 'include', ...init });
   const j = await r.json().catch(() => ({}));

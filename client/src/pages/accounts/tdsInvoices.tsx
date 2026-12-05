@@ -1,5 +1,6 @@
-// TDS page → Invoices: every supplier bill of the month from Tally, kept across syncs (edited / removed bills stay
-// visible). Data: data/tds/invoices.ts (GET /api/tds/invoices). Select a row to see its detail and its change log.
+// TDS page → TDS bills: the month's bills that carry TDS or should (services, job work, expenses, parties with a TDS
+// nature; founder 5 Dec 2026: goods purchases are not TDS work, they sit on GST refund), kept across syncs (edited /
+// removed bills stay visible). A Tranzact TDS journal shows on its purchase bill (data/tds/invoices.ts tdsBills). Data: data/tds/invoices.ts (GET /api/tds/invoices). Select a row to see its detail and its change log.
 import { Fragment, useState } from 'react';
 import { Button } from '../../components/ui/Button';
 import { KpiTile } from '../../components/ui/KpiTile';
@@ -8,7 +9,7 @@ import { Drawer } from '../../components/ui/overlays';
 import { Empty, Panel } from '../../components/ui/states';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { dateLabel, monthLabel } from '../../data/tds/tds';
-import { rowRate, rowSection, type InvoiceRow, type InvoicesApi } from '../../data/tds/invoices';
+import { rowRate, rowSection, tdsBillSummary, tdsBills, type InvoiceRow, type InvoicesApi } from '../../data/tds/invoices';
 import { inr } from '../../data/tds/useTds';
 
 const statusOf = (r: InvoiceRow) => (r.status === 'removed' ? 'removed' : r.changes.some((c) => c.field !== 'status') ? 'edited' : 'ok');
@@ -22,7 +23,8 @@ function RowStatus({ r }: { r: InvoiceRow }) {
 
 export function InvoicesView({ api, month, onSync, syncing }: { api: InvoicesApi; month: string; onSync: () => void; syncing: boolean }) {
   const [open, setOpen] = useState<InvoiceRow | null>(null);
-  const s = api.summary;
+  const bills = tdsBills(api.rows);
+  const s = tdsBillSummary(bills);
   if (!api.stored) {
     return (
       <div role="status">
@@ -31,13 +33,13 @@ export function InvoicesView({ api, month, onSync, syncing }: { api: InvoicesApi
       </div>
     );
   }
-  const rows = [...api.rows].sort((a, b) => (a.status === b.status ? a.date.localeCompare(b.date) : a.status === 'removed' ? 1 : -1));
+  const rows = [...bills].sort((a, b) => (a.status === b.status ? a.date.localeCompare(b.date) : a.status === 'removed' ? 1 : -1));
   return (
     <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <KpiTile label="Supplier bills" value={String(s.bills)} sub={`${s.suppliers} suppliers`} />
-        <KpiTile label="Taxable value" value={inr(s.taxable)} sub={monthLabel(month)} />
+        <KpiTile label="TDS bills" value={String(s.bills)} sub={`${s.parties} parties · ${inr(s.taxable)}`} />
         <KpiTile label="TDS on bills" value={inr(s.tds)} sub={`${s.withTds} bills with TDS`} />
+        <KpiTile label="No TDS booked" value={String(s.noTds)} tone={s.noTds ? 'warning' : 'default'} sub={s.noTds ? `${inr(s.noTdsTaxable)} · check each bill` : 'All bills have TDS'} />
         <KpiTile label="Changed in Tally" value={String(s.edited + s.removed)} tone={s.edited + s.removed ? 'warning' : 'default'} sub={`${s.edited} edited · ${s.removed} removed`} />
       </div>
       {api.duplicates.length > 0 && (
@@ -49,14 +51,14 @@ export function InvoicesView({ api, month, onSync, syncing }: { api: InvoicesApi
           </ol>
         </Panel>
       )}
-      <Panel title="Supplier bills" count={rows.length}>
-        <DataTable label={`Supplier bills of ${monthLabel(month)}`} rows={rows} rowKey={(r) => r.key} onRow={setOpen} limit={20}
+      <Panel title="TDS bills" count={rows.length}>
+        <DataTable label={`TDS bills of ${monthLabel(month)}`} rows={rows} rowKey={(r) => r.key} onRow={setOpen} limit={20}
           columns={[
             { key: 'date', label: 'Date', cell: (r) => dateLabel(r.date) },
             { key: 'supplier', label: 'Supplier', main: true, cell: (r) => <span className="text-slate-900">{r.supplier} <RowStatus r={r} /><span className="block text-xs text-slate-500">{r.voucherType} {r.voucherNo}{r.invoiceNo ? ` · bill ${r.invoiceNo}` : ''}</span></span> },
             { key: 'taxable', label: 'Taxable', num: true, cell: (r) => inr(r.taxable) },
             { key: 'section', label: 'TDS section', wideOnly: true, cell: (r) => rowSection(r) || '–' },
-            { key: 'tds', label: 'TDS', num: true, emph: true, cell: (r) => (r.tds ? inr(r.tds) : '–') },
+            { key: 'tds', label: 'TDS', num: true, emph: true, cell: (r) => (r.tds ? inr(r.tds) : <StatusPill toneName="warning" size="sm">None</StatusPill>) },
           ]}
           total={{ date: 'Total', taxable: inr(s.taxable), tds: inr(s.tds) }} />
       </Panel>

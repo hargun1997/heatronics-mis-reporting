@@ -71,6 +71,14 @@ export const HTX_PAGES: HtxCatalog = {
       ]
     },
     {
+      "id": "gstrefund",
+      "name": "GST refund",
+      "group": "Accounts",
+      "paths": [
+        "/accounts/gst-refund"
+      ]
+    },
+    {
       "id": "cash",
       "name": "Cash runway",
       "group": "Accounts",
@@ -142,14 +150,6 @@ export const HTX_PAGES: HtxCatalog = {
       "group": "More",
       "paths": [
         "/reporting/mis/send"
-      ]
-    },
-    {
-      "id": "gstrefund",
-      "name": "GST refund",
-      "group": "More",
-      "paths": [
-        "/accounts/gst-refund"
       ]
     },
     {

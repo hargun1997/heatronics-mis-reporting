@@ -181,12 +181,16 @@ export function memorySummary(mem: InvoiceMemory | null) {
 export function duplicateBills(rows: SupplierInvoice[]): { supplier: string; invoiceNo: string; voucherNos: string[]; total: number }[] {
   const g = new Map<string, SupplierInvoice[]>();
   for (const r of rows) {
-    if (!r.invoiceNo.trim() || /debit note/i.test(r.voucherType)) continue;
+    // A Tranzact TDS journal carries the bill no. of its own purchase bill: that pair is one bill, not a double booking.
+    if (!r.invoiceNo.trim() || /debit note/i.test(r.voucherType) || isTdsJournal(r)) continue;
     const k = `${r.supplier.toLowerCase()}|${r.invoiceNo.trim().toLowerCase()}`;
     g.set(k, [...(g.get(k) ?? []), r]);
   }
   return [...g.values()].filter((x) => x.length > 1).map((x) => ({ supplier: x[0].supplier, invoiceNo: x[0].invoiceNo, voucherNos: x.map((r) => `${r.voucherType} ${r.voucherNo}`), total: r2(x.reduce((s, r) => s + r.total, 0)) }));
 }
+
+/** A Journal that only books the TDS of a purchase bill (Tranzact job work), not a bill of its own. */
+export const isTdsJournal = (r: Pick<SupplierInvoice, 'voucherType' | 'ledgers'>) => /journal/i.test(r.voucherType) && /TDS journal/i.test(r.ledgers);
 
 // ---------------------------------------------------------------- schedule
 
@@ -218,7 +222,7 @@ export const RESUME_MS = 10 * 60_000;
  *  - Daily: once a day. Every sync re-reads the WHOLE financial year from 1 April (passMonths), in parts across runs.
  *  - A failed try (Tally closed) waits 50 min, then tries again, on any day, until it works.
  */
-export function syncDue(now: number, s: TdsSyncState): { due: boolean; monthEnd: boolean; why: string } {
+export function syncDue(now: number, s: TdsSyncState, reachedAt?: string | null): { due: boolean; monthEnd: boolean; why: string } {
   const d = ist(now);
   const hour = d.getUTCHours();
   if (hour < 6 || hour >= 23) return { due: false, monthEnd: false, why: 'Outside 06:00–23:00 IST.' };
@@ -230,7 +234,8 @@ export function syncDue(now: number, s: TdsSyncState): { due: boolean; monthEnd:
   const monthEnd = d.getUTCDate() >= 5 && !(s.finalFor[last] && Date.parse(s.finalFor[last]) >= fifth);
   // A full-year re-read in progress goes on 10 min after the last run (50 min after a failed one), not once a day.
   if (s.passStartedAt) {
-    const wait = s.lastError ? RETRY_MS : RESUME_MS;
+    // A failed run waits 50 min only when Tally is closed; Tally answering the poll = go on at the normal pace.
+    const wait = s.lastError && !tallyAnswering(reachedAt, now) ? RETRY_MS : RESUME_MS;
     return since < wait ? { due: false, monthEnd, why: 'Full-year re-read: next part soon.' } : { due: true, monthEnd, why: 'Full-year re-read: next part.' };
   }
   if (monthEnd) return tooSoon ? { due: false, monthEnd, why: 'Tried less than 50 min ago.' } : { due: true, monthEnd, why: `Month-end sync of ${last} (from the 5th).` };
@@ -247,11 +252,19 @@ export function passMonths(now: number, booksAsOf: Record<string, string>, passS
   const cur = ist(now).toISOString().slice(0, 7);
   const since = Date.parse(passStartedAt);
   const left = fyMonths(now).filter((m) => !(booksAsOf[m] && Date.parse(booksAsOf[m]) >= since));
-  return [...left.filter((m) => m === cur), ...left.filter((m) => m !== cur)];
+  const last = addMonth(cur, -1);
+  const first = [cur, last].filter((m) => left.includes(m));
+  return [...first, ...left.filter((m) => !first.includes(m))];
 }
 
 /** Tally offline = the newest try failed (no good sync since). The page shows the last synced data with its date. */
-export const tallyOffline = (s: TdsSyncState) => !!s.lastTryAt && !!s.lastError && (!s.lastOkAt || Date.parse(s.lastTryAt) > Date.parse(s.lastOkAt));
+export const REACHED_FRESH_MS = 60 * 60_000;
+/** Tally answered one of the MIS's reads (poll, Day Books, masters) in the last hour. */
+export const tallyAnswering = (reachedAt: string | null | undefined, now = Date.now()) => !!reachedAt && now - Date.parse(reachedAt) < REACHED_FRESH_MS;
+/** Tally offline = the newest try failed (no good sync since) AND Tally answered nothing else in the last hour. A failed TDS
+ *  sync while the poll still reaches Tally is a sync error, not "offline" (founder, 5 Dec 2026: the banner said offline with Tally open). */
+export const tallyOffline = (s: TdsSyncState, reachedAt?: string | null, now = Date.now()) =>
+  !!s.lastTryAt && !!s.lastError && (!s.lastOkAt || Date.parse(s.lastTryAt) > Date.parse(s.lastOkAt)) && !tallyAnswering(reachedAt, now);
 
 /** What is still waiting for Tally (page line): the month-end sync of last month, and the daily sync. */
 export function waitingFor(now: number, s: TdsSyncState): string[] {
