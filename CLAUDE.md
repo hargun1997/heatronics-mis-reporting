@@ -926,7 +926,9 @@ Amazon's default expense ledger = "Amazon Fees (Generic)" (no "Amazon Fees" ledg
 line, `TAXOBJECTALLOCATIONS` (CATEGORY = nature of payment, TAXTYPE TDS, PARTYLEDGER, EXPENSES, REFTYPE New Ref, SUBCATEGORY Income Tax with
 DUTYLEDGER, TAXRATE, ASSESSABLEAMOUNT, TAX); `exports.ts tdsLinkXml` writes the same (`TDS_NATURE`: 194C "Payment to Contractor-194C", 194H
 "Commission/Brokerage - 194H"; Flipkart names the ad ledger and the ad lines as the base, `Voucher.tds.base`). A section and rate with no nature in the map gets no link (the export of Shopflo / Bitespeed shows only a stub on the party line with category 194H: their party masters carry
-nature 194H while the TDS ledger is 194J; Blinkit's master too, with no TDS). Never TAXNAME (an internal id).
+nature 194H while the TDS ledger is 194J; Blinkit's master too, with no TDS). Never TAXNAME (an internal id). Each expense line the TDS is on (Flipkart: the ad lines) also carries `TDSEXPENSEALLOCATIONS` (NATUREOFPAYMENT +
+TDSASSESSABLEVALUE = the line's signed amount, as the Delhivery export): without it Tally asked "TDS Nature of Payment Details" on the expense
+line of the first sent voucher (Snapmint 52592, 5 Dec 2026).
 **194J technical (founder, 5 Dec 2026):** Tally now has nature "TDS - 194J (Technical Services)" (2 %) and ledger
 `TDS Payable - 194J(Technical Services)` (no space before the bracket). Shopflo, BiteSpeed, IVR (`Head.tdsLedger`) and any 194J 2 % bill post
 there with the link (`TDS_NATURE['194J@2']`, `natureOf`), even when past vouchers used "TDS Payable - 194J (Professional)" (10 %, nature

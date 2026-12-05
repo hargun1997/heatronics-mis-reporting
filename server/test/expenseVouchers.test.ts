@@ -447,3 +447,19 @@ test('TDS link: Flipkart names the ad ledger and the ad lines as the base', asyn
   const env = `<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME></REQUESTDESC><REQUESTDATA>${xml}</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
   assert.doesNotThrow(() => assertVoucherCreateOnly(env));
 });
+
+test('TDS expense nature: each expense line of a TDS bill carries its nature of payment (Tally asked for it on Snapmint 52592)', async () => {
+  const X = await import('../../client/src/data/expenseVouchers/exports.ts');
+  const snap = buildVoucher(bill({ headId: 'snapmint', taxable: 1619.78, igst: 291.56, total: 1911.34 }));
+  const xml = X.voucherXml(snap);
+  const exp = /<LEDGERNAME>([^<]*)<\/LEDGERNAME>(?:(?!<\/LEDGERENTRIES\.LIST>).)*<TDSEXPENSEALLOCATIONS\.LIST><NATUREOFPAYMENT>Commission\/Brokerage - 194H<\/NATUREOFPAYMENT><TDSASSESSABLEVALUE>-1619\.78<\/TDSASSESSABLEVALUE>/.exec(xml);
+  assert.ok(exp, 'expense line has the nature');
+  assert.equal(xml.match(/TDSEXPENSEALLOCATIONS\.LIST>/g)?.length, 2, 'only the one expense line');
+  assert.doesNotMatch(X.voucherXml(buildVoucher(bill({ headId: 'blinkit' }))), /TDSEXPENSEALLOCATIONS/);
+  const learned = { partyLedger: 'Flipkart Seller Account', partyHow: 'gstin', pastVouchers: 8, tdsSeen: { with: 0, of: 8 }, expenseLedgers: [
+    { ledger: 'Flipkart -Commision Fees', count: 8 }, { ledger: 'Fixed Fees-Flipkart', count: 8 }, { ledger: 'Flipkart Ad Services Fee', count: 6 }] } as never;
+  const fk = X.voucherXml(buildVoucher(bill({ headId: 'flipkart', supplier: 'Flipkart Internet Private Limited', taxable: 1459.92, igst: 262.79, total: 1722.71, learned,
+    items: [{ description: 'Fixed Fee', amount: 124 }, { description: 'Commission Fee', amount: 331.92 }, { description: 'Ad Services Fee', amount: 1004 }] })));
+  assert.equal(fk.match(/<TDSEXPENSEALLOCATIONS\.LIST>/g)?.length, 1, 'Flipkart: the ad line only');
+  assert.match(fk, /<TDSASSESSABLEVALUE>-1004\.00<\/TDSASSESSABLEVALUE>/);
+});
