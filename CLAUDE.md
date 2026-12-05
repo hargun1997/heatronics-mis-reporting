@@ -1050,4 +1050,10 @@ People · Attendance · Salary · Advances. Pure model `client/src/data/hrms/mod
   letters disagreed). Government forms (PF 11, PF 2, ESIC 1, Gratuity F) print blank from the Drive joining kit.
 - F&F `fullAndFinal`: last month NET pay (its advance recovery already taken) + EL × basic ÷ 26 (leave policy) + gratuity (≥ 5 years,
   15 ÷ 26 × basic × years, ≥ 6 months = a year) + bonus due − notice not served (gross ÷ 30 a day; resigned / absconded) − advance balance.
+- **Upload people** (People tab "…" menu / empty state; `pages/hr/UploadPeopleModal.tsx`, pure `data/hrms/bulk.ts readPeopleWorkbook`, test
+  `server/test/hrmsBulk.test.ts`): Jitin's monthly workbook as it is (its ON ROLL / OFF ROLL / CONTRACTOR SALARY SHEET; attendance and ex gratia
+  sheets ignored; on-roll first so off-roll gets the next free codes; header "DESIGANTION" is his spelling; a skill word there = Grade, a post =
+  Designation; the RATE block, not the earned block; EPF / ESI > 0 = PF / ESI on; new = Active, no DOJ / grade / department guessed) or the
+  template (`templateSheet` + "How to fill"; new = Joining). Match by EC, else name; an update only fills given cells (never empties; documents,
+  exit, status untouched); same EC twice in a file = second skipped. Preview New / Update / No change, then `POST /api/hrms/people/bulk`.
 - Routes `server/src/routes/hrms.ts` (login only, change log `hrms/log`). People data never in the repo, logs or the MCP.
