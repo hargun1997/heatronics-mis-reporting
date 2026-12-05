@@ -889,7 +889,8 @@ Current Assets → TCS Receivable (Amazon) · TDS Receivable → TDS (Amazon) ·
   <div class="tw"><table>
     <tr><th>Flow</th><th>Section</th><th>Booked as</th><th>Ledger</th></tr>
     <tr><td>Job work / contractor bills</td><td>194C</td><td>TDS split in Tranzact → journal</td><td><code>TDS Payable - 194C (Contractors)</code></td></tr>
-    <tr><td>Professional, rent, commission</td><td>194J / 194I / 194H</td><td>Manual</td><td><code>TDS Payable - 194J / 194I / 194H</code></td></tr>
+    <tr><td>Technical services (SaaS: Shopflo, BiteSpeed, IVR)</td><td>194J 2 %</td><td>Manual / expense voucher tool</td><td><code>TDS Payable - 194J(Technical Services)</code></td></tr>
+    <tr><td>Professional (CA, legal, consultancy), rent, commission</td><td>194J 10 % / 194I / 194H</td><td>Manual</td><td><code>TDS Payable - 194J (Professional) / 194I / 194H</code></td></tr>
     <tr><td>Amazon ads</td><td>194C (CA to confirm)</td><td>In the ads invoice. Amazon has already been paid gross, so the TDS is also a recoverable from Amazon.</td><td>Cr <code>TDS Payable - 194C</code> / Dr <code>TDS (Amazon)</code></td></tr>
     <tr><td>Amazon deducts on our sales</td><td>194-O</td><td>Amazon TDS-TCS voucher</td><td>Dr <code>TDS (Amazon)</code></td></tr>
     <tr><td>Amazon collects on our sales</td><td>GST TCS (sec 52)</td><td>Amazon TDS-TCS voucher</td><td><code>TCS-IGST/CGST/SGST (Amazon)</code></td></tr>
@@ -1721,7 +1722,7 @@ Current Assets → TCS Receivable (Amazon) · TDS Receivable → TDS (Amazon) ·
     <details><summary>The TranZact plugin says "Connecting…".</summary><p>Log in to Tally On Cloud and open the company first, then click Reconnect. Tally 3.0 must be ticked.</p></details>
     <details><summary>A Tranzact document was rejected.</summary><p>Fix it in Tranzact and approve it again. Never type it into Tally by hand.</p></details>
     <details><summary>How is TDS on a job-work bill handled?</summary><p>Tranzact → Payments → Ledger (Consolidated) → split icon → TDS → %, on the pre-GST value. For example, 2% of ₹1,01,374.27 is ₹1,718.21. This creates one journal; approve it in Journal Entry and push it.</p></details>
-    <details><summary>Which TDS section does Tranzact use?</summary><p>Only 194C is set (TDS Payable - 194C). Professional fees (194J), rent (194I) and purchase of goods above the threshold (194Q) need a different section, so check every TDS journal before you push it.</p></details>
+    <details><summary>Which TDS section does Tranzact use?</summary><p>Only 194C is set (TDS Payable - 194C). Professional fees (194J 10 %, TDS Payable - 194J (Professional)), technical services (194J 2 %, TDS Payable - 194J(Technical Services)), rent (194I) and purchase of goods above the threshold (194Q) need a different section, so check every TDS journal before you push it.</p></details>
     <details><summary>A payment was "Marked Paid" in Tranzact.</summary><p>Mark Paid always posts to Central Bank of India - Operating A/C, which doesn't exist in Tally, whichever bank actually paid. Book payments from the bank statement instead.</p></details>
     <details><summary>Why do software or consultancy bills sit in Job Work Charges?</summary><p>Tranzact's purchase rule sends every service bill there. Re-code non-job-work services in Tally until the rule is split.</p></details>
     <details><summary>Who moves Tranzact documents?</summary><p>The person on duty moves all of them, every day: Sales, Purchase, Credit Note, Debit Note and Journal.</p></details>

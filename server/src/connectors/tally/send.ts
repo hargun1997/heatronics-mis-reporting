@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto';
 import type { Credentials } from '../types.js';
 import { endpoint, tallyLineError, decode } from '../sources/tally.js';
 import { readJson, writeJson } from '../../ingest/objectStore.js';
-import { pullDay } from './bookStore.js';
+import { pullDay, storedDay } from './bookStore.js';
 import type { TallyVoucher } from './books.js';
 import { withTallyLock } from './snapshots.js';
 
@@ -126,8 +126,21 @@ export const sendJob = (id: string) => jobs.get(id) ?? null;
 export const WAIT_MS = Number(process.env.TALLY_SEND_WAIT_MS) || 25_000;
 const BUDGET_MS = Number(process.env.TALLY_SEND_BUDGET_MS) || 240_000;
 
-export interface SendDeps { pull: (creds: Credentials, day: string, timeoutMs: number) => Promise<TallyVoucher[]>; post: (creds: Credentials, xml: string) => Promise<ImportAnswer>; now: () => number; lock: <T>(fn: () => Promise<T>) => Promise<T>; save: (log: SendLog) => Promise<void> }
-const realDeps: SendDeps = { pull: pullDay, post: (c, x) => postVoucher(c, x), now: Date.now, lock: withTallyLock, save: saveLog };
+export interface SendDeps {
+  pull: (creds: Credentials, day: string, timeoutMs: number) => Promise<TallyVoucher[]>;
+  post: (creds: Credentials, xml: string) => Promise<ImportAnswer>;
+  now: () => number; lock: <T>(fn: () => Promise<T>) => Promise<T>; save: (log: SendLog) => Promise<void>;
+  /** Stored copy of a day (YYYYMMDD) and when it was read: used when Tally does not answer the live day read. */
+  stored?: (day: string) => Promise<{ vouchers: TallyVoucher[]; asOf: string | null } | null>;
+  /** Vouchers the MIS created in earlier sends (so a voucher sent after the stored copy is still seen). */
+  sent?: () => Promise<TallyVoucher[]>;
+}
+const realDeps: SendDeps = { pull: pullDay, post: (c, x) => postVoucher(c, x), now: Date.now, lock: withTallyLock, save: saveLog, stored: storedDay, sent: sentBefore };
+
+/** A stored day may stand in for the live read only when it was read in the last STORED_MAX_AGE_MS (6 h; founder 5 Dec 2026: the live
+ *  month-end day read timed out while TallyPrime was busy with the books sweep). */
+export const STORED_MAX_AGE_MS = Number(process.env.TALLY_SEND_STORED_MAX_AGE_MS) || 6 * 3600_000;
+const DAY_READ_MS = 90_000;
 
 /** Reads each date live, then sends the vouchers that are not booked, one by one. Never throws: every item gets a status. */
 export async function runSend(creds: Credentials, tool: SendTool, month: string, items: SendItem[], by: string | undefined, deps: SendDeps = realDeps, onStep?: (done: number) => void): Promise<SendLog> {
@@ -141,21 +154,40 @@ export async function runSend(creds: Credentials, tool: SendTool, month: string,
   }
   await deps.lock(async () => {
     const books = new Map<string, TallyVoucher[] | null>();
-    const sentNow: TallyVoucher[] = [];
+    const why = new Map<string, string>();
+    const basis = new Map<string, string>();
+    const sentNow: TallyVoucher[] = await (deps.sent?.() ?? Promise.resolve([])).catch(() => []);
     for (const d of [...new Set(ok.map((i) => i.date))].sort()) {
-      if (deps.now() - start > BUDGET_MS - 40_000) { books.set(d, null); continue; }
-      try { books.set(d, await deps.pull(creds, d.replace(/-/g, ''), 60_000)); } catch { books.set(d, null); }
+      const ymd = d.replace(/-/g, '');
+      let err = '';
+      // Live read; one more try when the first fails early (TallyPrime busy); a heavy month-end day needs up to 90 s.
+      for (let attempt = 0; attempt < 2 && !books.get(d); attempt++) {
+        if (deps.now() - start > BUDGET_MS - DAY_READ_MS - 30_000) { err = err || 'no time left for the live read'; break; }
+        try { books.set(d, await deps.pull(creds, ymd, DAY_READ_MS)); } catch (e) { err = e instanceof Error ? e.message : String(e); }
+        if (deps.now() - start > 100_000) break;
+      }
+      if (books.get(d)) continue;
+      // Fallback: a fresh stored copy of the day (+ every voucher the MIS sent before), said on the result.
+      const st = await (deps.stored?.(ymd) ?? Promise.resolve(null)).catch(() => null);
+      const age = st?.asOf ? deps.now() - Date.parse(st.asOf) : Infinity;
+      if (st && age <= STORED_MAX_AGE_MS) {
+        books.set(d, st.vouchers);
+        basis.set(d, `Checked against the books stored at ${new Date(st.asOf as string).toISOString().slice(11, 16)} UTC (Tally did not answer the live check: ${err}).`);
+      } else {
+        books.set(d, null);
+        why.set(d, err + (st ? ` Stored copy is ${Math.round(age / 3600_000)} h old (6 h at most).` : ' No stored copy of that day.'));
+      }
     }
     for (const i of ok) {
       const day = books.get(i.date);
-      if (!day) { push({ ...base(i), status: 'not-checked', detail: `Tally did not answer for ${i.date}. Not sent: the MIS cannot check it is not booked.` }); continue; }
+      if (!day) { push({ ...base(i), status: 'not-checked', detail: `Tally did not answer for ${i.date} (${(why.get(i.date) ?? '').trim()}). Not sent: the MIS cannot check it is not booked. Open TallyPrime at Gateway of Tally, close any open voucher, then send again.` }); continue; }
       const dup = alreadyBooked(i, [...day, ...sentNow]);
       if (dup) { push({ ...base(i), status: 'already', detail: `Tally has it: ${dup.type} ${dup.number} of ${dup.date}${dup.reference ? `, ref. ${dup.reference}` : ''}.` }); continue; }
       if (deps.now() - start > BUDGET_MS) { push({ ...base(i), status: 'not-checked', detail: 'Time ran out before this voucher. Send again.' }); continue; }
       try {
         const a = await deps.post(creds, i.xml);
         if (a.created === 1 && !a.errors && !a.altered && !a.deleted) {
-          push({ ...base(i), status: 'created', vchId: a.lastVchId });
+          push({ ...base(i), status: 'created', vchId: a.lastVchId, ...(basis.get(i.date) ? { detail: basis.get(i.date) } : {}) });
           sentNow.push({ party: i.party, date: i.date, type: i.type, reference: i.ref ?? '', number: '', cancelled: false, lines: [{ ledger: i.party, amount: i.amount }] } as unknown as TallyVoucher);
         } else {
           const what = a.altered || a.deleted ? `Tally changed ${a.altered + a.deleted} voucher(s) instead. Check Tally now.` : a.messages.join(' ') || `Tally created ${a.created}, errors ${a.errors}.`;
@@ -197,4 +229,13 @@ async function saveLog(log: SendLog): Promise<void> {
   await writeJson('tally/send-index', idx.slice(0, 300));
 }
 export const readIndex = () => readJson<IndexRow[]>('tally/send-index', []);
+
+/** Vouchers the MIS created in its last 30 sends, shaped for alreadyBooked. */
+async function sentBefore(): Promise<TallyVoucher[]> {
+  const idx = (await readIndex()).slice(0, 30);
+  const logs = await Promise.all(idx.map((r) => readLog((r as { id: string }).id).catch(() => null)));
+  return logs.flatMap((l) => (l?.items ?? []).filter((it) => it.status === 'created').map((it) => ({
+    party: it.party, date: it.date, type: '', reference: it.ref ?? '', number: '', cancelled: false, lines: [{ ledger: it.party, amount: it.amount }],
+  }) as unknown as TallyVoucher));
+}
 export const readLog = (id: string) => readJson<SendLog | null>(`tally/send-log/${id}`, null);

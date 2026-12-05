@@ -120,7 +120,7 @@ export const COLLECTIONS: CollectionDef[] = [
           'c27-flipkart': { title: 'Expense · Flipkart (marketplace fees)', summary: 'Get the Commission Invoice from the Report centre. Book it to Flipkart Channel Fees. Cr Flipkart Seller Account.' },
           'c27-facebook': { title: 'Expense · Facebook (Meta ads)', summary: 'Dr Meta Ads (Direct), Cr Facebook India Online Services. Domestic GST. The CA sets the TDS section.' },
           'c27-google': { title: 'Expense · Google Ads', summary: 'Dr Google Ads (Direct), Cr Google India Pvt Ltd. Domestic GST. The CA sets the TDS section.' },
-          'c27-bitespeed': { title: 'Expense · Bitespeed (Actartly)', summary: 'Dr Bitespeed Communication Charges, Cr Actartly Technology Pvt. Ltd. (Bite Speed). TDS 194J.' },
+          'c27-bitespeed': { title: 'Expense · Bitespeed (Actartly)', summary: 'Dr Bitespeed Communication Charges, Cr Actartly Technology Pvt. Ltd. (Bite Speed). TDS 194J 2 % on TDS Payable - 194J(Technical Services).' },
           'c27-digistex': { title: 'Expense · Digistex', summary: 'Media buying agency. Dr Media Buying Agency - Google/FB + GST, Cr Digistex4u. Deduct TDS.' },
           'c27-shopify': { title: 'Expense · Shopify (store and apps)', summary: 'Do not book for now. Hargun decides later.' },
           'c27-claude': { title: 'Expense · Claude (Anthropic)', summary: 'Do not book for now. Hargun decides later.' },

@@ -279,6 +279,18 @@ export function emptiedDays(stored: { date: string }[], fresh: { date: string }[
 // ---- One day on request + half-read months (14 Nov 2026: a heavy day such as 31-Aug kept a whole month out of reach).
 export const readPartial = (period: string) => readJson<PartialBooks | null>(`tally/books-partial-${period}`, null);
 
+/** The stored copy of one day (YYYYMMDD) and when it was read: the partial file when it holds the day (read during the running
+ *  sweep), else the stored month. null = no stored copy of that day. */
+export async function storedDay(day: string): Promise<{ vouchers: TallyVoucher[]; asOf: string | null } | null> {
+  const period = `${day.slice(0, 4)}-${day.slice(4, 6)}`;
+  const iso = `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`;
+  const onDay = (vs: TallyVoucher[]) => vs.filter((v) => v.date.replace(/-/g, '') === day || v.date === iso);
+  const [state, part] = await Promise.all([readBooksState(), readPartial(period)]);
+  if (part?.days.includes(day)) return { vouchers: onDay(part.vouchers), asOf: state.lastTryAt };
+  const month = await readBooks(period);
+  return month ? { vouchers: onDay(month.vouchers), asOf: state.months[period] ?? null } : null;
+}
+
 /** One day's vouchers straight from Tally (READ ONLY export). day = YYYYMMDD. Throws when Tally does not answer. */
 export async function pullDay(creds: Credentials, day: string, timeoutMs = 78_000): Promise<TallyVoucher[]> {
   const dx = await post(creds, dayBookDayEnvelope(day, creds.company), timeoutMs);

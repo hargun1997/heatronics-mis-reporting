@@ -956,7 +956,12 @@ the page with Tally's error; (6) Tally closed or off = button disabled, XML down
 `withTallyLock` (wait 25 s, page polls). Routes `GET /api/tally/send/status`, `PUT /send/switch`, `POST /send {tool, month, items}`,
 `GET /send/job/:id`, `GET /send/log`. Button `components/accounts/SendToTally.tsx` on Book an invoice, Expense vouchers, Bank vouchers and
 Salary vouchers; created vouchers get the same record as a download (`saveExport` → "In XML", out of the next XML and send). Test
-`server/test/tallySend.test.ts`. UNVERIFIED until the first live send: Tally's answer tags over HTTP for an import.
+`server/test/tallySend.test.ts`. **Day check fallback (5 Dec 2026, first live try: "Tally did not answer for 2026-11-30"):** the live day read
+gets 90 s and one more try; when Tally still does not answer, a stored copy of that day read in the last 6 h (`storedDay`: partial file, else
+the stored month; `STORED_MAX_AGE_MS`) stands in, plus every voucher the MIS created in its last 30 sends (`sentBefore`); the result says which
+copy was used. Older or no copy = not sent, with Tally's error and what to do. Voucher rules (TDS by head, 194J technical vs professional)
+are the same in the expense tool, the booking assistant prompt, the expense advisor, `expenseMap.ts`, the handbook and the task checklist.
+UNVERIFIED until the first live send: Tally's answer tags over HTTP for an import.
 
 ## Bank vouchers (`/accounts/bank-vouchers`, founder 4 Dec 2026; opens from Expense vouchers, palette-only)
 Bank statement → the Payment / Receipt / Contra vouchers Tally does not have → Tally XML + check guide. READ ONLY on Tally.
