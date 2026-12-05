@@ -16,7 +16,7 @@ import { confirmDialog, toast } from '../../components/ui/feedback';
 import { inrExact, inrShort } from '../../utils/money';
 import { loadXlsx } from '../../utils/xlsxLazy';
 import {
-  applyAdvances, buildSalaryVoucher, DEFAULT_SETTINGS, parseAdvances, parseSalarySheet, salaryGuide, salaryXml,
+  applyAdvances, buildSalaryVoucher, DEFAULT_SETTINGS, parseAdvances, nameKey, parseSalarySheet, pickSalarySheet, salaryGuide, salaryXml,
   type AdvanceRow, type Cell, type Employee, type GuideSheet, type SalarySettings,
 } from '../../data/salaryVouchers/model';
 import {
@@ -45,11 +45,20 @@ async function saveGuide(sheets: GuideSheet[], name: string) {
   for (const s of sheets) X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(s.rows), s.name);
   X.writeFile(wb, name);
 }
-async function readRows(file: File): Promise<Cell[][]> {
+async function readRows(file: File, salary = false): Promise<Cell[][]> {
   const X = await loadXlsx();
   const wb = X.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
-  const ws = wb.Sheets[wb.SheetNames[0]];
-  return X.utils.sheet_to_json<Cell[]>(ws, { header: 1, raw: true, defval: '' });
+  // A workbook with attendance, ex gratia, on-roll, off-roll and contractor sheets: read the on-roll salary sheet.
+  const name = wb.SheetNames[salary ? pickSalarySheet(wb.SheetNames) : 0];
+  if (salary && wb.SheetNames.length > 1) toast(`Read the sheet "${name}". Other sheets: ${wb.SheetNames.filter((n) => n !== name).join(', ')}.`);
+  return X.utils.sheet_to_json<Cell[]>(wb.Sheets[name], { header: 1, raw: true, defval: '' });
+}
+
+/** The voucher type most employees' last salary Journal used. */
+function mostUsedType(patterns: Record<string, { type: string }>): string | undefined {
+  const n = new Map<string, number>();
+  for (const p of Object.values(patterns)) n.set(p.type, (n.get(p.type) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
 }
 
 function DropZone({ title, hint, onFile, busy }: { title: string; hint: string; onFile: (f: File) => void; busy?: boolean }) {
@@ -119,12 +128,13 @@ export function SalaryVouchersPage() {
   const settings: SalarySettings = useMemo(() => {
     const p = ctx?.picks ?? { pastVouchers: 0 };
     const fromTally: Partial<SalarySettings> = Object.fromEntries(Object.entries({
-      expense: p.expense, payable: p.payable, pf: p.pf, esi: p.esi, tds: p.tds, pt: p.pt, advance: p.advance, perEmployee: p.perEmployee,
+      expense: p.expense, payable: p.payable, pf: p.pf, esi: p.esi, tds: p.tds, pt: p.pt, advance: p.advance, other: p.other, perEmployee: p.perEmployee,
+      onePerEmployee: p.onePerEmployee, voucherType: p.onePerEmployee && p.patterns ? mostUsedType(p.patterns) : undefined,
     }).filter(([, v]) => v !== undefined));
     return { ...DEFAULT_SETTINGS, ...fromTally, ...(ctx?.settings ?? {}), ...(monthSettings ?? {}) } as SalarySettings;
   }, [ctx, monthSettings]);
   const withAdv = useMemo(() => applyAdvances(emps, advances), [emps, advances]);
-  const v = useMemo(() => buildSalaryVoucher(withAdv.emps, settings, { ledgers: ctx?.ledgers ?? [], types: ctx?.voucherTypes ?? [] }, leave), [withAdv, settings, ctx, leave]);
+  const v = useMemo(() => buildSalaryVoucher(withAdv.emps, settings, { ledgers: ctx?.ledgers ?? [], types: ctx?.voucherTypes ?? [], patterns: ctx?.picks.patterns }, leave), [withAdv, settings, ctx, leave]);
   const rowsById = useMemo(() => new Map(v.rows.map((r) => [r.id, r])), [v]);
   const balanced = Math.abs(v.dr - v.cr) < 0.01 && v.included.length > 0;
   const label = monthWords(month);
@@ -134,7 +144,7 @@ export function SalaryVouchersPage() {
   const addSalary = async (f: File) => {
     setBusy(true);
     try {
-      const r = parseSalarySheet(await readRows(f), f.name);
+      const r = parseSalarySheet(await readRows(f, true), f.name);
       if (r.error || !r.rows.length) { toast(`${f.name}: ${r.error ?? 'No employee rows found.'}`); return; }
       if (emps.length && !(await confirmDialog({ title: 'Replace the salary sheet?', body: `The page has ${emps.length} employees. The new file replaces them. The old file stays stored.`, confirm: 'Replace' }))) return;
       setEmps(r.rows); setApproved(false); setExportedIn(null);
@@ -298,6 +308,10 @@ export function SalaryVouchersPage() {
                             onBlur={(e) => { const x = e.target.value.trim(); if (x !== (settings.byDept[d] ?? '')) setS({ byDept: { ...settings.byDept, [d]: x } }); }} /></label>)}
                       </div>}
                       <label className="flex items-center gap-2 text-sm text-slate-800">
+                        <input type="checkbox" className="h-4 w-4 accent-accent-600" checked={!!settings.onePerEmployee} disabled={!!exportedIn} onChange={(e) => setS({ onePerEmployee: e.target.checked })} />
+                        One Journal per employee (as the books do it)
+                      </label>
+                      <label className="flex items-center gap-2 text-sm text-slate-800">
                         <input type="checkbox" className="h-4 w-4 accent-accent-600" checked={settings.perEmployee} disabled={!!exportedIn} onChange={(e) => setS({ perEmployee: e.target.checked })} />
                         Net pay to each employee's own ledger
                       </label>
@@ -322,7 +336,19 @@ export function SalaryVouchersPage() {
                     {v.issues.length > 0 && <Panel title="Check these" count={v.issues.length}>
                       <ol className="space-y-2">{v.issues.map((t, i) => <li key={i} className="flex gap-2 text-sm text-slate-800"><StepNo n={i + 1} />{t}</li>)}</ol>
                     </Panel>}
-                    <Panel title={`${settings.voucherType} · ${label} (last day)`} action={<StatusPill size="sm" toneName={balanced ? 'positive' : 'warning'} dot>{balanced ? 'Debit = credit' : 'Not balanced'}</StatusPill>} flush>
+                    {v.parts && <Panel title={`${v.parts.length} Journals, one per employee`} flush>
+                      <DataTable label="Journals per employee" rows={v.parts} rowKey={(p) => p.employee.id} limit={8}
+                        columns={[
+                          { key: 'who', label: 'Employee ledger', main: true, cell: (p) => <span>
+                            <input list="sv-ledgers" aria-label={`Tally ledger for ${p.employee.name}`} className={FIELD} defaultValue={p.ledger} key={`lf-${p.employee.id}-${p.ledger}`} disabled={!!exportedIn}
+                              onBlur={(e) => { const x = e.target.value.trim(); if (x && x !== p.ledger) setS({ ledgerFor: { ...(settings.ledgerFor ?? {}), [nameKey(p.employee.name)]: x } }); }} />
+                            <span className="text-xs text-slate-500">{p.employee.name} · {p.type}{p.from ? ` · ${p.from}` : ' · new: settings'}</span></span> },
+                          { key: 'g', label: 'Gross (₹)', num: true, cell: (p) => inrExact(p.employee.gross) },
+                          { key: 'c', label: 'To employee (₹)', num: true, cell: (p) => inrExact(p.lines.find((l) => l.ledger === p.ledger)?.amount ?? 0) },
+                          { key: 'n', label: 'Pay (₹)', num: true, cell: (p) => inrExact(p.employee.net) },
+                        ]} />
+                    </Panel>}
+                    <Panel title={`${v.parts ? 'Sum of the Journals' : settings.voucherType} · ${label} (last day)`} action={<StatusPill size="sm" toneName={balanced ? 'positive' : 'warning'} dot>{balanced ? 'Debit = credit' : 'Not balanced'}</StatusPill>} flush>
                       <DataTable label="Salary voucher" rows={v.lines.map((l, i) => ({ ...l, i }))} rowKey={(l) => String(l.i)} limit={30} empty="Upload the salary sheet first."
                         columns={[
                           { key: 'side', label: '', cell: (l) => <span className="text-xs font-semibold text-slate-600">{l.side}</span> },
