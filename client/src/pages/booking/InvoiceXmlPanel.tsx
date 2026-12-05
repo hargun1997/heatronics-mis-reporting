@@ -1,6 +1,8 @@
 // Book an invoice → "Upload and make XML" (founder, 4 Dec 2026): upload one or more invoices, read each with Claude (the same reader
 // and Tally learning as Monthly expense vouchers), see each voucher as Tally will show it, approve it, then download the Tally XML and
 // the check guide. Work stays in this browser (localStorage); the original files are kept on the server by the reader.
+import { SendToTally } from '../../components/accounts/SendToTally';
+import { expenseSendItems } from '../../data/tallySend/items';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Download, RotateCw, Upload, X } from 'lucide-react';
 import { Empty, InfoTip, Panel, StepNo } from '../../components/ui/states';
@@ -164,6 +166,10 @@ export function InvoiceXmlPanel() {
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button variant="primary" icon={<Download size={16} />} disabled={!inFile.length || reading > 0} onClick={() => void download(true)}>XML and guide</Button>
                 <Button icon={<Download size={16} />} disabled={!inFile.length || reading > 0} onClick={() => void download(false)}>XML only</Button>
+                <SendToTally tool="invoice" month="" items={reading > 0 ? [] : expenseSendItems(vouchers)} onCreated={(keys, log) => {
+                  const ids = new Set(keys);
+                  setBills((cur) => cur.map((b) => (ids.has(b.id) ? { ...b, exportedIn: { id: `tally-${log.id}`, at: log.at } } : b)));
+                }} />
               </div>
               <Button className="mt-3" size="sm" variant="text" onClick={() => void clear()}>Clear invoices</Button>
             </Panel>

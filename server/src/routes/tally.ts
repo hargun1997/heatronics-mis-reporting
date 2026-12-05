@@ -46,6 +46,7 @@ import { claudeChat, isClaudeConfigured } from '../services/claudeClient.js';
 import { readJson, writeJson } from '../ingest/objectStore.js';
 import { BUNDLED_HISTORY } from '../services/expenseMap.js';
 import { tallyReachedAt } from '../connectors/tally/freshness.js';
+import { isAdmin, killedByEnv, readIndex, readLog, readSwitch, sendJob, SEND_TOOLS, startSend, type SendItem, type SendTool } from '../connectors/tally/send.js';
 
 const router = Router();
 const creds = () => getEffectiveCredentials('tally', ['host', 'port', 'company']);
@@ -407,6 +408,57 @@ ${BUNDLED_HISTORY}`;
   }
   const reply = await claudeChat({ system, messages: turns, feature: 'tally-ask', maxTokens: 4000 });
   res.json({ reply, vouchersUsed: hits.length, periods });
+}));
+
+// ---- Send to Tally (create vouchers; OFF until an admin turns it on; see connectors/tally/send.ts) -------------------------
+const user = (req: Request) => (req as Request & { htxUser?: string }).htxUser;
+router.get('/send/status', h(async (req, res) => {
+  const sw = await readSwitch();
+  const c = await creds();
+  res.json({ enabled: sw.enabled && !killedByEnv(), switch: sw, killedByEnv: killedByEnv(), canTurnOn: isAdmin(user(req)), connected: !!(c.host || '').trim() });
+}));
+router.put('/send/switch', h(async (req, res) => {
+  if (!isAdmin(user(req))) return res.status(403).json({ error: 'Only an admin can turn Send to Tally on or off.' });
+  const enabled = req.body?.enabled === true;
+  const sw = { enabled, by: user(req), at: new Date().toISOString() };
+  await writeJson('tally/write-switch', sw);
+  res.json({ ...sw, killedByEnv: killedByEnv() });
+}));
+router.post('/send', h(async (req, res) => {
+  const sw = await readSwitch();
+  if (!sw.enabled || killedByEnv()) return res.status(409).json({ error: 'Send to Tally is turned off. Download the XML and import it in Tally.' });
+  const tool = String(req.body?.tool) as SendTool;
+  const month = String(req.body?.month || '');
+  if (!SEND_TOOLS.includes(tool)) return res.status(400).json({ error: 'tool' });
+  if (!/^\d{4}-\d{2}$/.test(month) && month !== '') return res.status(400).json({ error: 'month=YYYY-MM' });
+  const raw = Array.isArray(req.body?.items) ? req.body.items as Partial<SendItem>[] : [];
+  if (!raw.length || raw.length > 400) return res.status(400).json({ error: 'Send 1 to 400 vouchers.' });
+  const items: SendItem[] = [];
+  for (const r of raw) {
+    if (typeof r.xml !== 'string' || typeof r.key !== 'string' || typeof r.party !== 'string' || !DAY.test(String(r.date)) || typeof r.type !== 'string' || !Number.isFinite(Number(r.amount))) {
+      return res.status(400).json({ error: 'Each voucher needs key, party, date (YYYY-MM-DD), type, amount and xml.' });
+    }
+    items.push({ key: r.key.slice(0, 200), label: typeof r.label === 'string' ? r.label.slice(0, 200) : undefined, ref: typeof r.ref === 'string' ? r.ref.slice(0, 100) : undefined, party: r.party.slice(0, 200), date: String(r.date), type: r.type.slice(0, 100), amount: Number(r.amount), xml: r.xml });
+  }
+  const c = await creds();
+  if (!(c.host || '').trim()) return res.status(409).json({ error: 'Tally is not connected. Enter the host on Setup → Tally.' });
+  try {
+    res.json(await startSend(c, tool, month, items, user(req)));
+  } catch (e) {
+    res.status(409).json({ error: e instanceof Error ? e.message : String(e) });
+  }
+}));
+router.get('/send/job/:id', h(async (req, res) => {
+  const j = sendJob(String(req.params.id));
+  if (j) return res.json(j);
+  const log = await readLog(String(req.params.id).replace(/[^a-f0-9-]/gi, ''));
+  return log ? res.json({ status: 'done', id: log.id, log }) : res.status(404).json({ error: 'No such send.' });
+}));
+router.get('/send/log', h(async (req, res) => {
+  const tool = String(req.query.tool || '');
+  const month = String(req.query.month || '');
+  const rows = (await readIndex()).filter((r) => (!tool || r.tool === tool) && (!month || r.month === month));
+  res.json({ rows: rows.slice(0, 50) });
 }));
 
 export default router;

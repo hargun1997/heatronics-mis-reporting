@@ -3,6 +3,8 @@
 // Receipt / Contra for each statement line Tally does not have) · Download (Tally XML + check guide).
 // Matching and suggestions are pure (data/bankVouchers/model.ts); the stored Tally Day Books give the bank lines, open party
 // bills and the ledgers used before for the same payee. Tally does not change until a person imports the XML.
+import { SendToTally } from '../../components/accounts/SendToTally';
+import { bankSendItems } from '../../data/tallySend/items';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Download, Upload } from 'lucide-react';
@@ -220,6 +222,15 @@ export function BankVouchersPage() {
       toast(`Downloaded, but not kept: ${e instanceof Error ? e.message : 'save failed'}. Do not import it twice.`);
     }
   };
+  const recordSent = async (keys: string[]) => {
+    const done = new Set(keys);
+    const sent = inFile.filter((v) => done.has(v.id));
+    try {
+      const ref = await saveExport(bank, { xml: bankTallyXml(sent), guide: bankGuide(bank, sent, months, extra), ids: keys, total: sent.reduce((a, v) => a + Math.max(0, ...v.lines.map((l) => Math.abs(l.amount))), 0) });
+      setExportsDone((cur) => [...cur, ref]);
+      setChoices((cur) => { const x = { ...cur }; for (const id of keys) x[id] = { ...x[id], exportedIn: { id: ref.id, at: ref.at } }; return x; });
+    } catch (e) { toast(`Sent to Tally, but the record was not kept: ${e instanceof Error ? e.message : 'save failed'}.`); }
+  };
   const pastDownload = async (r: ExportRef, what: 'xml' | 'guide', i: number) => {
     try {
       const x = await getExport(bank, r.id);
@@ -379,6 +390,10 @@ export function BankVouchersPage() {
                             <li className="flex items-center justify-between gap-3">
                               <span className="text-sm text-slate-800"><span className="block font-semibold text-slate-900">Tally XML</span>{plural(inFile.length, 'voucher')}, reconciled on the statement date</span>
                               <Button size="sm" icon={<Download size={14} />} onClick={() => void exportNow(false)} disabled={!inFile.length}>XML</Button>
+                            </li>
+                            <li className="flex items-center justify-between gap-3">
+                              <span className="text-sm text-slate-800"><span className="block font-semibold text-slate-900">Or send to Tally</span>Makes the vouchers in Tally, no import</span>
+                              <SendToTally tool="bank" month={(inFile[0]?.stmt.date ?? '').slice(0, 7)} items={bankSendItems(inFile)} onCreated={recordSent} />
                             </li>
                             <li className="flex items-center justify-between gap-3">
                               <span className="text-sm text-slate-800"><span className="block font-semibold text-slate-900">Check guide</span>Excel, 5 sheets, with the month view</span>

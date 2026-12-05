@@ -2,6 +2,8 @@
 // Steps: 1. Upload (salary sheet + advances, employees in / left out) · 2. Approve (ledgers, the Journal as Tally shows it) ·
 // 3. Download (Tally XML + check guide, every XML kept) · 4. Pay (bank payees + ICICI payee file + salary payment file, with Bulk payments). Employer PF / ESI and the Jitin / Saurabh JVs are a separate task.
 // Data: data/salaryVouchers/model.ts (pure), api.ts. Server: routes/salaryVouchers.ts.
+import { SendToTally } from '../../components/accounts/SendToTally';
+import { salarySendItems } from '../../data/tallySend/items';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Check, Download, Upload } from 'lucide-react';
@@ -180,6 +182,16 @@ export function SalaryVouchersPage() {
       setExportsDone((c) => [...c, ref]); setExportedIn({ id: ref.id, at: ref.at });
       toast(`XML ${i} downloaded and kept. Import it once.`);
     } catch (e) { toast(`Downloaded, but not kept: ${e instanceof Error ? e.message : 'save failed'}. Do not import it twice.`); }
+  };
+  /** Tally made every Journal (Send to Tally): keep the same record as a download. A part send keeps no record: the server
+   *  skips the employees Tally already has when it is sent again. */
+  const recordSent = async (keys: string[]) => {
+    const all = salarySendItems(v, settings, month, label);
+    if (keys.length < all.length) return;
+    try {
+      const ref = await saveSalaryExport(month, { xml: salaryXml(v, settings, month, label), guide: salaryGuide(v, label, rowsById), employees: v.included.length, gross: v.totals.gross, net: v.totals.net });
+      setExportsDone((c) => [...c, ref]); setExportedIn({ id: ref.id, at: ref.at });
+    } catch (e) { toast(`Sent to Tally, but the record was not kept: ${e instanceof Error ? e.message : 'save failed'}.`); }
   };
   const putBack = async () => {
     if (!(await confirmDialog({ title: 'Make a new XML?', body: 'Do this only if the old XML was not imported into Tally. Else the salary is booked twice.', confirm: 'Make a new XML' }))) return;
@@ -377,6 +389,7 @@ export function SalaryVouchersPage() {
                         : <div className="flex flex-wrap gap-2">
                           <Button variant="primary" icon={<Download size={16} />} disabled={!balanced} onClick={() => void exportNow(true)}>XML and guide</Button>
                           <Button icon={<Download size={16} />} disabled={!balanced} onClick={() => void exportNow(false)}>XML only</Button>
+                          <SendToTally tool="salary" month={month} items={approved && balanced ? salarySendItems(v, settings, month, label) : []} onCreated={recordSent} />
                         </div>}
                     <Button className="mt-3" size="sm" variant="text" disabled={!emps.length} onClick={() => void saveGuide(salaryGuide(v, label, rowsById), `Salary check guide ${label}.xlsx`)}>Guide only</Button>
                   </Panel>
