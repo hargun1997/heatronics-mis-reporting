@@ -514,17 +514,24 @@ export function ExpenseVouchersPage() {
     setFiles((cur) => cur.filter((x) => !(x.name === f.name && x.headId === f.headId)));
     setBills((cur) => cur.filter((b) => !(b.file === f.name && b.headId === f.headId)));
   };
+  /** After vouchers are removed, a file with no bill left leaves the Upload step too (its original stays stored). */
+  const dropEmptyFiles = (removed: Bill[], left: Bill[]) => {
+    const touched = new Set(removed.map((b) => `${b.headId}|${b.file}`));
+    const still = new Set(left.map((b) => `${b.headId}|${b.file}`));
+    setFiles((cur) => cur.filter((f) => { const k = `${f.headId}|${f.name}`; return !touched.has(k) || still.has(k); }));
+  };
   /** Remove one voucher from the page (founder, 5 Dec 2026: "a double lock remove mechanism"): a confirm, then the bill number typed.
    *  A voucher already in an XML or sent to Tally cannot be removed here (it would be booked again from a new read). */
   const removeVoucher = async (id: string) => {
     const b = bills.find((x) => x.id === id);
     if (!b) return;
     if (b.exportedIn) { toast('This voucher is in an XML or in Tally. It cannot be removed here.'); return; }
-    if (!(await confirmDialog({ title: `Remove the voucher for ${b.supplier} ${b.billNo || ''}?`, body: 'It leaves this page and the next XML. The original file stays stored. Tally does not change.', confirm: 'Next', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Remove the voucher for ${b.supplier} ${b.billNo || ''}?`, body: 'It leaves this page and the next XML. A file with no bill left also leaves the Upload step. The original file stays stored. Tally does not change.', confirm: 'Next', danger: true }))) return;
     const key = (b.billNo || 'REMOVE').trim();
     const typed = await askText({ title: 'Type to confirm', label: `Type ${key} to remove this voucher`, confirm: 'Remove voucher' });
     if (typed == null) return;
     if (typed.trim().toUpperCase() !== key.toUpperCase()) { toast('The text does not match. Nothing was removed.'); return; }
+    dropEmptyFiles([b], bills.filter((x) => x.id !== id));
     setBills((cur) => cur.filter((x) => x.id !== id));
     setAccepted((cur) => { const n = new Set(cur); n.delete(id); return n; });
     setSkipped((cur) => { const n = new Set(cur); n.delete(id); return n; });
@@ -536,11 +543,12 @@ export function ExpenseVouchersPage() {
     const list = bills.filter((b) => ids.includes(b.id) && !b.exportedIn);
     if (!list.length) return;
     const total = list.reduce((a, b) => a + (b.credit ? -b.total : b.total), 0);
-    if (!(await confirmDialog({ title: `Remove ${plural(list.length, 'voucher')}?`, body: `Total ₹${inrExact(total)}. They leave this page and the next XML. The original files stay stored. Tally does not change.`, confirm: 'Next', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Remove ${plural(list.length, 'voucher')}?`, body: `Total ₹${inrExact(total)}. They leave this page and the next XML. Files with no bill left also leave the Upload step. The original files stay stored. Tally does not change.`, confirm: 'Next', danger: true }))) return;
     const typed = await askText({ title: 'Type to confirm', label: `Type ${list.length} to remove ${plural(list.length, 'voucher')}`, confirm: 'Remove vouchers' });
     if (typed == null) return;
     if (typed.trim() !== String(list.length)) { toast('The number does not match. Nothing was removed.'); return; }
     const gone = new Set(list.map((b) => b.id));
+    dropEmptyFiles(list, bills.filter((x) => !gone.has(x.id)));
     setBills((cur) => cur.filter((x) => !gone.has(x.id)));
     setAccepted((cur) => new Set([...cur].filter((id) => !gone.has(id))));
     setSkipped((cur) => new Set([...cur].filter((id) => !gone.has(id))));
