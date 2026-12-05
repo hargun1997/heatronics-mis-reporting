@@ -220,6 +220,13 @@ export function resolveLedger(name: string, known: Set<string> | null | undefine
   for (const k of known) if (norm(k) === n) return k;
   return null;
 }
+/** The head whose party ledger the books used for this bill ("Blink Commerce Private Limited (Delhi)" → blinkit), else null. */
+export function headForParty(party: string | undefined | null): string | null {
+  const p = party ? norm(party) : '';
+  if (!p) return null;
+  const hit = HEADS.filter((h) => h.id !== 'other' && h.confirmed).filter((h) => { const n = norm(h.partyLedger); return n && (p === n || p.startsWith(`${n} `)); });
+  return hit.length === 1 ? hit[0].id : null;
+}
 /** The Tally voucher type: exact or same name in another case, else null (the tool never makes a new voucher type). */
 export function resolveType(name: string, types: string[] | undefined): string | null {
   if (!types || !types.length) return name;
@@ -405,6 +412,9 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
     const a = Math.abs;
     b = { ...b, taxable: a(b.taxable), igst: a(b.igst), cgst: a(b.cgst), sgst: a(b.sgst), total: a(b.total), credit: true };
   }
+  // A bill under "Other bills" whose party the books know as a head's party (Snapmint Collection, Amazon Expenses (Creditors), a Blinkit
+  // state party …) is booked as that head: same ledgers and TDS from One invoice and from the monthly tool (founder, 5 Dec 2026).
+  if (b.headId === 'other') { const id = headForParty(b.learned?.partyLedger); if (id) b = { ...b, headId: id }; }
   const head = headById(b.headId);
   const o = b.override ?? {};
   const found = detectTax(b, head);
@@ -627,12 +637,14 @@ export function headSums(vs: Voucher[]): HeadSum[] {
 
 /** The steps to check the books after the import (ASD-STE100, one instruction a line). */
 export function checkSteps(vs: Voucher[], month: string): string[] {
-  const n = vs.filter((v) => v.status !== 'skip').length;
+  const live = vs.filter((v) => v.status !== 'skip');
+  const n = live.length;
+  const types = [...new Set(live.map((v) => v.voucherType).filter(Boolean))];
   return [
     'Take a backup of the Tally company.',
     'Go to Gateway of Tally > Import > Transactions. Select the XML file.',
-    `Make sure Tally says ${n} vouchers imported and 0 errors.`,
-    `Open Day Book for ${month}. Filter by voucher type Purchase-Services.`,
+    `Make sure Tally says ${n} ${n === 1 ? 'voucher' : 'vouchers'} imported and 0 errors.`,
+    `Open Day Book for ${month}. Filter by voucher type ${types.length ? types.join(' and ') : 'Purchase-Expense'}.`,
     'Compare each ledger total with the "Ledger totals" sheet. The difference must be 0.',
     'Open GSTR-2B reconciliation. Make sure each bill number pairs with the portal.',
     'Open the TDS report. Make sure each TDS line is in the correct section.',
