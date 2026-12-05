@@ -53,6 +53,7 @@ export function TallyVoucher({ v, edit, voucherTypes = [], ledgers = [], onChang
         </span>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-3 py-2 text-xs">
+        <dt className="text-slate-600">Voucher date</dt><dd className="font-medium text-slate-900">{v.date ? dayLabel(v.date) : 'No date'}</dd>
         <dt className="text-slate-600">Supplier invoice</dt><dd className="font-mono text-slate-900">{b.billNo || 'Not read'}{b.date ? <span className="font-sans text-slate-600"> · dated {dayLabel(b.date)}</span> : null}</dd>
         <dt className="text-slate-600">Party A/c name</dt><dd className="truncate text-slate-900">{party?.ledger}</dd>
       </dl>
