@@ -41,9 +41,24 @@ test('bill to another Heatronics GSTIN stays Purchase-Expense (as the books do);
 
 test('every sample voucher balances; TDS comes off the party', () => {
   for (const v of buildVouchers(sampleBills())) assert.ok(balanced(v), v.id);
-  const v = buildVoucher(bill({}));
+  const v = buildVoucher(bill({ headId: 'meta' }));
   assert.equal(v.lines.find((l) => l.kind === 'tds')?.amount, 20);
   assert.equal(v.lines.find((l) => l.kind === 'party')?.amount, 1160);
+});
+
+test('Tally exports (5 Dec 2026): Amazon ADS TDS goes to "TDS (Amazon)" and the party keeps the full bill; TDS rounds to the rupee; branch bill on the rate ledgers', async () => {
+  const ads = buildVoucher(bill({ headId: 'amazon', billNo: 'ADS-1', taxable: 1000.6 , igst: 180.11, total: 1180.71 }));
+  assert.deepEqual(ads.lines.filter((l) => l.kind === 'tds').map((l) => [l.side, l.ledger, l.amount]), [['Cr', 'TDS Payable 194C', 20.01], ['Dr', 'TDS (Amazon)', 20.01]]);
+  assert.equal(buildVoucher(bill({ headId: 'meta', taxable: 14518.81, igst: 2613.39, total: 17132.2 })).tds?.amount, 290, 'whole rupee');
+  assert.equal(ads.lines.find((l) => l.kind === 'party')?.amount, 1180.71);
+  assert.ok(balanced(ads));
+  const hr = buildVoucher(bill({ headId: 'amazon', supplierGstin: '06AACCF3970N1ZY', billedToGstin: '06AAGCH6109J1ZK', igst: 0, cgst: 90, sgst: 90 }),
+    { ctx: { tax: { tds: {}, byRate: { cgst: { 9: 'CGST Input - 9%' }, sgst: { 9: 'SGST Input - 9%' } }, byState: { HARYANA: { cgst: 'CGST Input-HARYANA', sgst: 'SGST Input-HARYANA' } } } } } as never);
+  assert.deepEqual(hr.lines.filter((l) => l.kind === 'gst').map((l) => l.ledger), ['CGST Input - 9%', 'SGST Input - 9%']);
+  const { tallyXml } = await import('../../client/src/data/expenseVouchers/exports.ts');
+  const meta = { ...buildVoucher(bill({ headId: 'meta', billNo: 'ADS605-1' })), status: 'ready' as const };
+  const x = tallyXml([meta]);
+  assert.ok(x.includes('<NAME>ADS605-1</NAME><BILLTYPE>New Ref</BILLTYPE><AMOUNT>1180.00</AMOUNT>') && x.includes('<AMOUNT>-20.00</AMOUNT></BILLALLOCATIONS.LIST>'), 'bill at full value + TDS as a minus line');
 });
 
 test('same supplier + bill number twice = not booked', () => {
@@ -251,7 +266,9 @@ test('Nov run: TDS as the books do it per bill series; fee lines find the group 
 test('Nov run: reverse charge stated on the bill (Porter GTA 5 %), foreign online-services IGST to cost, ad-credit bills not booked', () => {
   const p = buildVoucher(bill({ headId: 'porter', supplierGstin: '07AAGCR8772D1Z4', igst: 0, total: 1000, reverseCharge: true }));
   assert.equal(p.tax.kind, 'rcm-igst');
-  assert.equal(p.lines.find((l) => l.key === 'rcm-igst')?.amount, 50);
+  // Tally export of a Porter bill: no GST or RCM lines, only the expense, TDS and the party (the ledger carries "reverse charge applicable").
+  assert.equal(p.lines.filter((l) => l.kind === 'rcm' || l.kind === 'gst').length, 0);
+  assert.equal(p.lines.find((l) => l.kind === 'party')?.amount, 980);
   assert.ok(balanced(p));
   const shop = buildVoucher(bill({ headId: 'other', supplier: 'Shopify Commerce Singapore Pte. Ltd.', supplierGstin: '9921SGP29003OS0', billedToGstin: null, igst: 180, total: 1180 }));
   assert.equal(shop.tax.kind, 'none');
