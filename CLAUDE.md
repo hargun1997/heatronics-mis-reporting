@@ -963,6 +963,12 @@ file store for good, so every connector read "Not connected" (Send to Tally disa
 like a failed probe (`STORE_RETRY_MS`, only with `K_SERVICE`); `POST /api/connectors/refresh-store` re-probes at once. The Send button reads its
 status again on window focus.
 
+**Meta credit memos (5 Dec 2026, founder: "ambiguous on every debit note"):** a Meta credit memo PDF = page 1 the memo ("Refunded X INR",
+Subtotal, IGST, original invoice ID / date), then the ORIGINAL tax invoice reprinted under the same memo ID with the original's total: the
+reader mixed them (two totals for one number = ambiguous). `services/expenseVouchers.ts metaCreditMemo` reads page 1 from the text layer by
+rule (no Claude, not cached): credit note, amounts from page 1 (no Subtotal line = split at 18 %), `againstBill` = "ADS" + the original ID;
+the reprint is ignored. The READ_SYSTEM prompt says the same for scans. Test `metaCreditMemo.test.ts`.
+
 ## Send to Tally (founder, 5 Dec 2026: "build this but keep it deactivated, I will activate it later")
 The ONLY path in the MIS that writes to Tally: `server/src/connectors/tally/send.ts` (own sender `postVoucher`; every other request still
 goes through the read-only `post()` guard). OFF by default: store `tally/write-switch {enabled}`, turned on / off only by an admin
