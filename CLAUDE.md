@@ -1002,3 +1002,31 @@ select, never free text). Expense vouchers: voucher type = the party's past type
 `resolveLedger` (case, punctuation, "A/c", "Pvt Ltd" ignored); a ledger Tally lacks is never made: `Voucher.toCreate` → "Ledgers to create in
 Tally" panel on Approve (also Salary vouchers `toCreate`); Other bills with no past voucher = "Pick the expense ledger". Approve list + Download
 pick list group "By party". Bank / Salary: a voucher type Tally lacks = Check.
+
+## Employees / HRMS (`/hr`, sidebar Admin; founder 5 Dec 2026)
+One list of on-roll, off-roll and contractor staff (off-roll kept under their OWN names: no masking under other employees), header tabs
+People · Attendance · Salary · Advances. Pure model `client/src/data/hrms/model.ts` (test `server/test/hrms.test.ts`, synthetic people):
+- **Pay = Jitin & Co.'s sheet rules (checked on the Oct 2026 sheet to the rupee):** PD = present (half day ½) + WO + HO + paid leave; earned
+  part = rate × PD ÷ days in month, each part rounded; hourly = gross rate ÷ days ÷ 8; minutes → hours `otHours` (whole hours, 30–44 min
+  = ½, ≥ 45 = 1, sign kept); + hours = INC, − hours = MISC (late cut); EPF = round(12 % × earned basic); ESI = ceil(0.75 % × earned BASIC)
+  (Jitin's basis; the ESI Act uses wages incl. HRA: confirm with Jitin before changing `PayRules`); off-roll / contractor no PF / ESI;
+  contractor rows carry no advance (paid by Samarth; the rows only check its bill).
+- Attendance `hrms/attendance-<YYYY-MM>` {marks: id → codes P A HD WO HO CL EL LWP, minutes: id → ±min}; blank month = Sundays WO +
+  settings holidays HO; "Read Jitin sheet" (`readAttendanceSheet`: numbers = present with minutes, A/P = HD, A+90 = A, names matched incl.
+  "Vishaka (Jyoti)"); Download = his layout. Saves 1 s after a change; refused while the month's salary is locked.
+- Advances `hrms/advances` (paid by Bank / Cash / Director personal; recovery from a month, ₹ a month or all at once; hand repayments) →
+  `advanceLedger` / `advanceDeduction` / `advanceBalance`. Pay month `hrms/pay-<YYYY-MM>` {adjust: arrear / other deduction, locked}.
+- Salary tab: Excel in Jitin's layout (5 sheets), off-roll wage register (signature column; book ONE cash voucher to the off-roll wages
+  ledger), payslips, "Check against Jitin sheet" (net per name ±₹1), **"Send on-roll to Salary vouchers"** = `toVoucherEmployees` →
+  `POST /api/hrms/to-salary-vouchers/:month` writes the Salary vouchers month doc's employees (refused when that voucher is approved / in XML).
+- People: `hrms/people` {employees, settings}. Aadhaar: ONLY the last 4 digits as data (`cleanEmployee` strips the rest); scans
+  `hrms/files/<empId>/<docId>` (unlink keeps the file). Required documents by type (`requiredDocs`: PF / ESI forms only when on).
+  Status Joining → Active (docs) → On notice (exit started) → Left. Only a Joining record with no documents can be deleted.
+- Letters `client/src/data/hrms/letters.ts`: full A4 HTML on the letterhead (Plot 18, Sector 140A; CIN / GSTIN / PAN), printed in a new tab
+  (`utils/printHtml.ts`): joining checklist, application (no caste / religion), offer, appointment + CTC annexure, joining report, nomination,
+  PF and ESI details for Jitin, confirmation, probation extension, resignation acceptance, no dues, F&F statement + receipt, relieving,
+  experience, payslip. Hindi for the worker forms. One notice period / probation from the record (the old kit's offer and appointment
+  letters disagreed). Government forms (PF 11, PF 2, ESIC 1, Gratuity F) print blank from the Drive joining kit.
+- F&F `fullAndFinal`: last month NET pay (its advance recovery already taken) + EL × basic ÷ 26 (leave policy) + gratuity (≥ 5 years,
+  15 ÷ 26 × basic × years, ≥ 6 months = a year) + bonus due − notice not served (gross ÷ 30 a day; resigned / absconded) − advance balance.
+- Routes `server/src/routes/hrms.ts` (login only, change log `hrms/log`). People data never in the repo, logs or the MCP.

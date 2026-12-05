@@ -120,6 +120,14 @@ export const HTX_PAGES: HtxCatalog = {
       ]
     },
     {
+      "id": "hr",
+      "name": "Employees",
+      "group": "Admin",
+      "paths": [
+        "/hr"
+      ]
+    },
+    {
       "id": "sources",
       "name": "Setup",
       "group": "Admin",
