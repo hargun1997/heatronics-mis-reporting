@@ -24,6 +24,8 @@ import {
   mergeOverride, SETTLE_WORDS, stateOf, TAX_WORDS, type Bill, type Ctx, type Head, type OverrideChange, type Voucher, type VoucherStatus,
 } from '../../data/expenseVouchers/model';
 import { checkGuide, exportable, tallyXml } from '../../data/expenseVouchers/exports';
+import { SendToTally } from '../../components/accounts/SendToTally';
+import { expenseSendItems } from '../../data/tallySend/items';
 import { getExport, getFile, loadContext, loadMonth, readFile, saveExport, saveMonth, type Context, type ExportRef, type GuideSheet, type UpFile } from '../../data/expenseVouchers/api';
 import { TallyVoucher } from './expenseVoucherParts';
 
@@ -570,6 +572,17 @@ export function ExpenseVouchersPage() {
       toast(`Downloaded, but not kept: ${e instanceof Error ? e.message : 'save failed'}. Do not import it twice.`);
     }
   };
+  /** Tally made these vouchers (Send to Tally): keep the same record as a download, so they stay out of the next XML and send. */
+  const recordSent = async (keys: string[]) => {
+    if (sample) return;
+    const done = new Set(keys);
+    const sent = scope.filter((v) => done.has(v.id));
+    try {
+      const ref = await saveExport(month, { xml: tallyXml(sent), guide: checkGuide(sent, label), ids: keys, total: sent.reduce((a, v) => a + (isCredit(v.bill) ? -v.bill.total : v.bill.total), 0) });
+      setExportsDone((cur) => [...cur, ref]);
+      setBills((cur) => cur.map((b) => (done.has(b.id) ? { ...b, exportedIn: { id: ref.id, at: ref.at } } : b)));
+    } catch (e) { toast(`Sent to Tally, but the record was not kept: ${e instanceof Error ? e.message : 'save failed'}.`); }
+  };
   const downloadGuide = async () => { saveGuide(await loadXlsx(), checkGuide(scope, label), `Check guide ${label}.xlsx`); toast('Check guide downloaded.'); };
   const pastDownload = async (r: ExportRef, what: 'xml' | 'guide', i: number) => {
     try {
@@ -764,6 +777,7 @@ export function ExpenseVouchersPage() {
                         <Button variant="primary" icon={<Download size={16} />} onClick={() => void exportNow(true)} disabled={!picked.length}>XML and guide</Button>
                         <Button icon={<Download size={16} />} onClick={() => void exportNow(false)} disabled={!picked.length}>XML only</Button>
                         <Button icon={<Download size={16} />} onClick={() => void downloadGuide()} disabled={!picked.length}>Guide only</Button>
+                        {!sample && <SendToTally tool="expense" month={month} items={expenseSendItems(scope).filter((i) => pickedIds.has(i.key))} onCreated={recordSent} />}
                       </div>
                       {n.todo + n.skip + n.exported > 0 && <p className="mt-3 text-xs text-slate-600">Only approved vouchers go in the XML. Out of it: {n.todo} not approved, {n.skip} not booked, {n.exported} in an earlier XML.</p>}
                       {blocked.length > 0 && <p className="mt-2 text-xs text-amber-800">{blocked.length} approved voucher(s) are not in the XML: {blocked.slice(0, 3).map((v) => v.bill.billNo || v.bill.file).join(', ')}{blocked.length > 3 ? ' …' : ''}. Create the ledgers in Tally first (see "Ledgers to create"), or fix the voucher type.</p>}

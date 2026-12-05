@@ -907,6 +907,22 @@ head's party or expense; fee-line matching shares 7-letter stems ("Processig"). 
 as the PDF. Bank vouchers: `bankFamily`; salary: Journal only. Tests "Nov run" in `server/test/expenseVouchers.test.ts`.
 UNVERIFIED: head ledgers marked `confirmed: false` and the TDS rate per head (194C 2 % ads / platforms, 194H Snapmint, 194J Shopflo).
 
+## Send to Tally (founder, 5 Dec 2026: "build this but keep it deactivated, I will activate it later")
+The ONLY path in the MIS that writes to Tally: `server/src/connectors/tally/send.ts` (own sender `postVoucher`; every other request still
+goes through the read-only `post()` guard). OFF by default: store `tally/write-switch {enabled}`, turned on / off only by an admin
+(`TALLY_WRITE_ADMINS`, default hargun@heatronics.in = `req.htxUser`), from the "i" next to the button; env `TALLY_WRITE=off` wins over the
+switch. Rules: (1) only the vouchers the page's XML would hold (approved; `client/src/data/tallySend/items.ts`, one envelope each), the
+person confirms count + ₹; (2) the server reads each date LIVE (`pullDay`) and skips a voucher already booked (`alreadyBooked`: same
+reference + party, or type + party + date + amount ±₹1, also against vouchers made earlier in the same send); a date Tally does not answer
+for = not sent; (3) `assertVoucherCreateOnly`: Import Data / Vouchers, exactly one VOUCHER ACTION="Create", no master tags (LEDGER, GROUP,
+VOUCHERTYPE, STOCKITEM, TDL …), no GUID / MASTERID / REMOTEID / ALTERID, no alter / delete / cancel; (4) log `tally/send-log/<id>` +
+`tally/send-index` (who, items, Tally's answer `parseImportAnswer`: CREATED / ALTERED / ERRORS / LINEERROR); (5) a failed voucher stays on
+the page with Tally's error; (6) Tally closed or off = button disabled, XML download unchanged. Runs as an in-memory job inside
+`withTallyLock` (wait 25 s, page polls). Routes `GET /api/tally/send/status`, `PUT /send/switch`, `POST /send {tool, month, items}`,
+`GET /send/job/:id`, `GET /send/log`. Button `components/accounts/SendToTally.tsx` on Book an invoice, Expense vouchers, Bank vouchers and
+Salary vouchers; created vouchers get the same record as a download (`saveExport` → "In XML", out of the next XML and send). Test
+`server/test/tallySend.test.ts`. UNVERIFIED until the first live send: Tally's answer tags over HTTP for an import.
+
 ## Bank vouchers (`/accounts/bank-vouchers`, founder 4 Dec 2026; opens from Expense vouchers, palette-only)
 Bank statement → the Payment / Receipt / Contra vouchers Tally does not have → Tally XML + check guide. READ ONLY on Tally.
 Header tabs = 3 steps: Statement (upload Excel / CSV per bank ledger; month table statement vs Tally: lines, in / out, matched,
