@@ -545,6 +545,20 @@ export function ExpenseVouchersPage() {
     setFiles(s.filter((b) => !seen.has(b.file) && seen.add(b.file)).map((b) => ({ name: b.file, size: 0, headId: b.headId, state: 'read' as const })));
     setAccepted(new Set()); setSkipped(new Set());
   };
+  /** Clear one head (work in phases): its files and bills leave the page. Bills already in an XML stay, so they are never booked twice. */
+  const clearHead = async (headId: string) => {
+    const label0 = HEADS.find((h) => h.id === headId)?.label ?? headId;
+    const mine = bills.filter((b) => b.headId === headId);
+    const kept = mine.filter((b) => b.exportedIn).length;
+    if (!(await confirmDialog({ title: `Clear ${label0}?`, body: `This removes the ${label0} files and ${mine.length - kept} bills from the page.${kept ? ` ${kept} bills already in an XML stay.` : ''} The original files stay stored. Tally does not change.`, confirm: `Clear ${label0}`, danger: true }))) return;
+    const gone = new Set(mine.filter((b) => !b.exportedIn).map((b) => b.id));
+    const keepFiles = new Set(mine.filter((b) => b.exportedIn).map((b) => b.file));
+    setFiles((cur) => cur.filter((f) => f.headId !== headId || keepFiles.has(f.name)));
+    setBills((cur) => cur.filter((b) => !gone.has(b.id)));
+    setAccepted((cur) => new Set([...cur].filter((id) => !gone.has(id))));
+    setSkipped((cur) => new Set([...cur].filter((id) => !gone.has(id))));
+    setOpenHead(null);
+  };
   const clearMonth = async () => {
     if (sample) { load(); return; }
     if (!(await confirmDialog({ title: `Clear ${label}?`, body: 'This removes every file and voucher of this month from the page. The original files and the XML history stay stored. Tally does not change.', confirm: 'Clear month', danger: true }))) return;
@@ -865,6 +879,7 @@ export function ExpenseVouchersPage() {
             );
           })}
         </ul>
+        {openHead && headFiles.length > 0 && <Button className="mt-4" size="sm" variant="text" onClick={() => void clearHead(openHead)}>Clear {HEADS.find((h) => h.id === openHead)?.label}</Button>}
       </Drawer>
     </>
   );

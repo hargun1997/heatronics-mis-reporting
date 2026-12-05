@@ -38,6 +38,8 @@ export interface Head {
   rcm?: boolean;
   /** Reverse charge rate when the bill says GST is payable by us (GTA 5 %). Default 18 %. */
   rcmRate?: number;
+  /** Every line of the bill goes on the ONE expense ledger (ad invoices: campaign lines are not fee kinds). */
+  oneLedger?: boolean;
   confirmed: boolean;
 }
 
@@ -47,8 +49,8 @@ export const HEADS: Head[] = [
   { id: 'amazon', label: 'Amazon', files: 'Fee and Ads invoices', partyLedger: 'Amazon Expenses (Creditors)', expenseLedger: 'Amazon Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller A/c', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'blinkit', label: 'Blinkit', files: 'Ads and service tax invoices (PDF). Payout Excel files are not bills', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Advertising', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: true },
-  { id: 'meta', label: 'Meta ads', files: 'Monthly ad invoices', partyLedger: 'Facebook India Online Services Private Limited', expenseLedger: 'Meta Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, confirmed: true },
-  { id: 'google', label: 'Google ads', files: 'Monthly ad invoices', partyLedger: 'Google India Pvt Ltd', expenseLedger: 'Google Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'meta', label: 'Meta ads', files: 'Monthly ad invoices', partyLedger: 'Facebook India Online Services Private Limited', expenseLedger: 'Meta Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, oneLedger: true, confirmed: true },
+  { id: 'google', label: 'Google ads', files: 'Monthly ad invoices', partyLedger: 'Google India Pvt Ltd', expenseLedger: 'Google Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, oneLedger: true, confirmed: true },
   { id: 'snapmint', label: 'Snapmint', files: 'Commission invoice', partyLedger: 'Snapmint Collection', expenseLedger: 'BNPL Processing Fee - Snapmint', settle: 'collection', tds: { section: '194H', rate: 0.02 }, confirmed: true },
   { id: 'easebuzz', label: 'Easebuzz', files: 'MDR invoice', partyLedger: 'Easebuzz Collection A/c', expenseLedger: 'PG Transaction Fee - Easebuzz', settle: 'collection', confirmed: true },
   { id: 'shiprocket', label: 'Shiprocket', files: 'Freight invoices', partyLedger: 'ShipRocket Collection', expenseLedger: 'Freight Charges (Shiprocket)', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
@@ -430,7 +432,8 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   };
   // A bill with several fee lines (Amazon: storage, weight handling, pick and pack …) takes one expense ledger per kind of fee, as the
   // books do. Each line goes to the party's past ledger with the most words in common, else the main expense ledger.
-  const split = fits ? splitItems(b, expense, opts.ctx?.known) : [{ ledger: expense, amount: b.taxable, unmatched: [] as string[] }];
+  // Ad invoices (Meta, Google): campaign lines all go on the one ad ledger, as the books do (founder, 5 Dec 2026).
+  const split = fits && !head.oneLedger ? splitItems(b, expense, opts.ctx?.known) : [{ ledger: expense, amount: b.taxable, unmatched: [] as string[] }];
   // GST with no input credit (a foreign online-services bill) is part of the cost: each expense line takes its share.
   const toCost = tax.gstToCost ? r2(b.igst + b.cgst + b.sgst) : 0;
   if (toCost) {
