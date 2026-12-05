@@ -39,7 +39,10 @@ export function registrationXml(billedTo: string | null | undefined): string {
 }
 
 /** Tally's Nature of Payment per TDS section, exactly as the company's masters name them (seen on the books' exports, 5 Dec 2026). A
- *  section not here gets no TDS link (Tally then shows the deduction as "not linked" until a person re-accepts the voucher). */
+ *  section not here gets no TDS link, as the books do it. 194J is left out on purpose: the only 194J nature in Tally is
+ *  "194J-Legal/Professional Charges" at 10 % (ledger "TDS Payable - 194J (Professional)"), but our 194J bills (Shopflo, BiteSpeed, IVR)
+ *  are technical services at 2 %, booked in the books with no link (Bitespeed No. 81: ₹173 on ₹8,674.71). A link to the 10 % nature would
+ *  make Tally recompute 10 % on re-accept. */
 export const TDS_NATURE: Record<string, string> = {
   '194C': 'Payment to Contractor-194C',
   '194H': 'Commission/Brokerage - 194H',
