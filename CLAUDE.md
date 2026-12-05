@@ -932,7 +932,7 @@ line of the first sent voucher (Snapmint 52592, 5 Dec 2026).
 **194J technical (founder, 5 Dec 2026):** Tally now has nature "TDS - 194J (Technical Services)" (2 %) and ledger
 `TDS Payable - 194J(Technical Services)` (no space before the bracket). Shopflo, BiteSpeed, IVR (`Head.tdsLedger`) and any 194J 2 % bill post
 there with the link (`TDS_NATURE['194J@2']`, `natureOf`), even when past vouchers used "TDS Payable - 194J (Professional)" (10 %, nature
-"194J-Legal/Professional Charges", `194J@10`). Older bills on the Professional ledger: re-link later (Tally audit task). Calendar v8.
+"194J-Legal/Professional Charges", `194J@10`; a 194J 10 % bill always posts to "TDS Payable - 194J (Professional)", `TDS_194J_PROF`). Older bills on the Professional ledger: re-link later (Tally audit task). Calendar v8.
 TDS per head checked on the 31 Oct 2026 Day Book: 194C 2 % Meta, Google, Porter, Shiprocket, Delhivery; 194H 2 % Snapmint and Easebuzz (Easebuzz had none before). **Flipkart, Blinkit, Shopflo exports (5 Dec 2026):** Flipkart fee bill = party "Flipkart Seller Account" (not "Seller A/c"), lines Fixed
 Fees-Flipkart / Flipkart -Commision Fees / Flipkart Ad Services Fee; TDS 194C 2 % on the AD lines only (`Head.tdsOnAds`, founder 5 Dec 2026: commission and fees carry no TDS under 194-O / CBDT Circular 20/2023, ads do; the books had none); Blinkit = the state party "Blink Commerce Private Limited
 (<State>)" (found by GSTIN), NO TDS; Shopflo = 194J 2 % with paise (₹184.94). Fee-line words: "Ad",
