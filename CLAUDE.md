@@ -979,7 +979,7 @@ the reprint is ignored. The READ_SYSTEM prompt says the same for scans. Test `me
 list and voucher cards show the voucher date. The head drawer lists each file's bills (bill no., date, ₹, status; select = the voucher drawer) and
 "Read again" (from the stored original; off when a bill of the file is in an XML / Tally). "Remove voucher" in the voucher drawer = double lock
 (confirm, then type the bill number); refused for a voucher in an XML or sent to Tally. Not booked filter: tick boxes + Select all + "Remove selected"
-(`removeMany`: confirm with count and ₹, then type the count; vouchers in an XML / Tally are never removed).
+(`removeMany`: confirm with count and ₹, then type the count; vouchers in an XML / Tally are never removed). A file left with no bill after a remove also leaves the Upload step (`dropEmptyFiles`; original kept).
 
 ## Send to Tally (founder, 5 Dec 2026: "build this but keep it deactivated, I will activate it later")
 The ONLY path in the MIS that writes to Tally: `server/src/connectors/tally/send.ts` (own sender `postVoucher`; every other request still
