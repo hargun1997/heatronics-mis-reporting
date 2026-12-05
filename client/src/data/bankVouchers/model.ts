@@ -193,7 +193,11 @@ export interface Choice {
   exportedIn?: { id: string; at: string };
 }
 export type BankStatus = 'review' | 'check' | 'ready' | 'skip' | 'exported';
-export interface BankLine { side: 'Dr' | 'Cr'; ledger: string; amount: number; bank: boolean; bill?: { name: string; type: 'Agst Ref' | 'On Account' } }
+export interface BankLine {
+  side: 'Dr' | 'Cr'; ledger: string; amount: number; bank: boolean; bill?: { name: string; type: 'Agst Ref' | 'On Account' };
+  /** Tally's ISPARTYLEDGER: Yes for a bank, cash or Sundry party ledger, No for an expense or other ledger (October Day Book). */
+  party?: boolean;
+}
 export interface BankVoucher {
   id: string;
   stmt: StmtLine;
@@ -235,8 +239,9 @@ export function buildBankVoucher(s: StmtLine, ctx: BankCtx, choice: Choice = {},
     const name = choice.bill === undefined ? (sg.ledger === ledger ? sg.bill?.name : undefined) : choice.bill ?? undefined;
     bill = name ? { name, type: 'Agst Ref' } : { name: '', type: 'On Account' };
   }
-  const bankLine: BankLine = { side: moneyIn ? 'Dr' : 'Cr', ledger: ctx.bank, amount: r2(amt), bank: true };
-  const other: BankLine = { side: moneyIn ? 'Cr' : 'Dr', ledger: ledger ?? '(pick a ledger)', amount: r2(amt), bank: type === 'Contra', ...(bill ? { bill } : {}) };
+  const bankLine: BankLine = { side: moneyIn ? 'Dr' : 'Cr', ledger: ctx.bank, amount: r2(amt), bank: true, party: true };
+  const otherIsParty = !!ledger && (type === 'Contra' || ctx.banks.some((b) => b.name === ledger) || ctx.billWise.has(ledger) || /sundry (creditors|debtors)/i.test(primary.get(ledger) ?? ''));
+  const other: BankLine = { side: moneyIn ? 'Cr' : 'Dr', ledger: ledger ?? '(pick a ledger)', amount: r2(amt), bank: type === 'Contra', party: otherIsParty, ...(bill ? { bill } : {}) };
   const lines = moneyIn ? [bankLine, other] : [other, bankLine];
 
   const defType = voucherTypes.find((t) => t.toLowerCase() === type.toLowerCase()) ?? type;
@@ -252,10 +257,23 @@ export function buildBankVoucher(s: StmtLine, ctx: BankCtx, choice: Choice = {},
   if (skipReason && !choice.skipped) issues.unshift(skipReason);
   return {
     id: s.id, stmt: s, type, voucherType: vType, ledger, lines,
-    narration: choice.narration?.trim() || `${s.narration}${s.ref ? ` | Ref ${s.ref}` : ''} | From ${ctx.bank} statement ${s.date}`.slice(0, 250),
+    // The books keep the bank statement narration as it is (October 2026 Day Book), so the voucher does too.
+    narration: choice.narration?.trim() || (s.narration.trim() || (s.ref ? `Ref ${s.ref}` : `${ctx.bank} statement ${s.date}`)).slice(0, 250),
     status, issues, suggestion: sg,
     changed: !!(choice.type || choice.voucherType || choice.ledger || choice.bill !== undefined || choice.narration),
   };
+}
+
+/** The instrument number the books keep on the bank line: the UTR / RRN. The statement's own reference column first, then
+ *  the number after IMPS / UPI / NEFT / RTGS in the narration, then the longest run of 10+ digits. */
+export function utrOf(narration: string, ref: string): string {
+  const r = (ref || '').trim();
+  if (r) return r.slice(0, 40);
+  const n = narration || '';
+  const tok = /(?:IMPS|UPI|NEFT|RTGS)[/ :-]+(?:[A-Z]+[/ ])?(\d{10,22})/i.exec(n);
+  if (tok) return tok[1];
+  const runs = n.match(/\d{10,}/g) ?? [];
+  return runs.sort((a, b) => b.length - a.length)[0] ?? '';
 }
 
 export const balancedBank = (v: BankVoucher) => !!v.ledger && v.lines.length === 2;

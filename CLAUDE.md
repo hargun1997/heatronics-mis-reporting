@@ -954,6 +954,13 @@ import). Server `routes/bankVouchers.ts` + pure `services/bankVouchers.ts` (`ban
 `learnRules`, `openBills`): `GET /context`, `GET /lines?bank=`, `GET/PUT /work/:bank` (store `bank-vouchers/<slug>`), `POST/GET
 /file/:bank(/:id)` (originals kept), `POST/GET /export/:bank(/:id)`. Statement months whose Day Books are not stored go to Check.
 Test `server/test/bankVouchers.test.ts` (synthetic data).
+**Like the books (5 Dec 2026, October Day Book 29–31 Oct):** Payment = Accounting Voucher View, narration = the bank statement
+line as it is, UP registration tags (GSTREGISTRATION / CMPGSTIN / VCHSTATUSTAXUNIT), PARTYLEDGERNAME = the party when the other side
+is a party ledger (Sundry / bill-wise / bank), else the bank (an expense or a salary ledger); ISPARTYLEDGER Yes on bank and party
+lines, No on an expense line; the bank line's BANKALLOCATIONS = DATE, INSTRUMENTDATE, BANKERSDATE, TRANSACTIONTYPE Others,
+PAYMENTFAVOURING + BANKPARTYNAME (the other ledger), INSTRUMENTNUMBER = UTR (`utrOf`: reference column, else the number after IMPS /
+UPI / NEFT / RTGS, else the longest 10+ digit run), PAYMENTMODE Transacted. Never GUID / UNIQUEREFERENCENUMBER / VOUCHERNUMBER. The
+sample had no Receipt or Contra: those still follow the Payment layout, UNVERIFIED.
 
 
 ## Book pages (founder, 4 Dec 2026)
