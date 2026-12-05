@@ -969,6 +969,12 @@ file store for good, so every connector read "Not connected" (Send to Tally disa
 like a failed probe (`STORE_RETRY_MS`, only with `K_SERVICE`); `POST /api/connectors/refresh-store` re-probes at once. The Send button reads its
 status again on window focus.
 
+**TDS sync after each Tally poll (5 Dec 2026):** `tds-sync.yml` and `slot-auto-pull.yml` have failed on EVERY run: the repo secret
+`MIS_AUTO_PULL_TOKEN` is not set (the job stops at "Repo secret MIS_AUTO_PULL_TOKEN is not set"), so no scheduled TDS sync or auto-pull
+ever reached the app. `POST /api/tally/poll` (open path, works) now calls `scheduledSync()` after its answer (when Tally is configured),
+so the TDS full-year re-read goes on every poll. Set the repo secret (= Secret Manager `mis-auto-pull-token`) to get the 15-min TDS runs
+and the daily auto-pull.
+
 **Credentials read again, last good Tally connection (5 Dec 2026, founder: "the sync if i click gives up"):** on Cloud Run some instances
 read the Tally card as empty (TDS sync and day check "Add the host on Setup") while the P&L poll on another instance reached Tally.
 `credentialStore.getEffectiveCredentials`: an empty or failed stored read on Cloud Run re-probes the store once (`refreshStore`, at most once a

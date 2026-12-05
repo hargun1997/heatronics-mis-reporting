@@ -46,6 +46,7 @@ import { claudeChat, isClaudeConfigured } from '../services/claudeClient.js';
 import { readJson, writeJson } from '../ingest/objectStore.js';
 import { BUNDLED_HISTORY } from '../services/expenseMap.js';
 import { tallyReachedAt } from '../connectors/tally/freshness.js';
+import { scheduledSync } from '../services/tdsSync.js';
 import { isAdmin, killedByEnv, readIndex, readLog, readSwitch, sendJob, SEND_TOOLS, startSend, type SendItem, type SendTool } from '../connectors/tally/send.js';
 
 const router = Router();
@@ -60,6 +61,11 @@ const PERIOD = /^\d{4}-\d{2}$/;
 router.post('/poll', h(async (_req, res) => {
   const r = await pollTally(await creds());
   res.json({ status: r.status, months: r.months ?? [] });
+  // The TDS sync rides on the poll too (5 Dec 2026): its own schedule (.github/workflows/tds-sync.yml) has failed on every run
+  // since it was added, because the repo secret MIS_AUTO_PULL_TOKEN is not set. The poll is an open path with no token and runs
+  // every 30 min, so the TDS full-year re-read goes on after each poll when it is due (syncDue). Runs after the answer
+  // (Cloud Run --no-cpu-throttling); one at a time (runTdsSync joins a running one).
+  if (r.status !== 'not_connected') void scheduledSync().catch(() => undefined);
 }));
 
 router.get('/status', h(async (_req, res) => {
