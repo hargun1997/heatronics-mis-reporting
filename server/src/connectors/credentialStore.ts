@@ -211,7 +211,10 @@ function resolveStore(): Promise<Resolved> {
           };
         }
       }
-      return { backend: fileBackend, name: 'local-file' as const, project: '', serviceAccount };
+      // No project: on Cloud Run this is a metadata-server answer that did not come in time when the instance started (5 Dec 2026: a new
+      // revision read every connector as "Not connected", so Send to Tally stayed off while Tally was open). Try again, as for a failed probe.
+      if (process.env.K_SERVICE) resolvedFailed = true;
+      return { backend: fileBackend, name: 'local-file' as const, project: '', serviceAccount, secretManagerError: process.env.K_SERVICE ? 'The Google Cloud project was not found when the server started. The server tries again.' : undefined };
     })();
   }
   return resolvedPromise;
