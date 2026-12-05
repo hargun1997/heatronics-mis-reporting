@@ -407,3 +407,37 @@ test('Tally import (5 Dec 2026): the party line goes first (invoice view); vouch
   assert.equal(names[0], 'Snapmint Collection');
   assert.match(xml, /<VOUCHERNUMBER>52592<\/VOUCHERNUMBER><REFERENCE>52592<\/REFERENCE>/);
 });
+
+test('TDS link (Tally exports 5 Dec 2026): a 194C / 194H bill carries the nature of payment, deductee, expense, rate, base and TDS on the TDS line', async () => {
+  const X = await import('../../client/src/data/expenseVouchers/exports.ts');
+  const learned = { partyLedger: 'Facebook India Online Services Private Limited', partyHow: 'gstin', pastVouchers: 6, expenseLedgers: [{ ledger: 'Meta Ads (Direct)', count: 6 }] } as never;
+  const meta = { ...buildVoucher(bill({ id: 'm', headId: 'meta', billNo: 'FBADS-1', taxable: 14518.81, igst: 2613.39, total: 17132.2, learned })), status: 'ready' as const };
+  const xml = X.voucherXml(meta);
+  const tdsLine = /<LEDGERENTRIES\.LIST><LEDGERNAME>(TDS Payable[^<]*)<\/LEDGERNAME>(.*?)<\/LEDGERENTRIES\.LIST>/.exec(xml);
+  assert.ok(tdsLine, 'TDS line present');
+  assert.match(tdsLine![2], /<CATEGORY>Payment to Contractor-194C<\/CATEGORY><TAXTYPE>TDS<\/TAXTYPE><PARTYLEDGER>Facebook India Online Services Private Limited<\/PARTYLEDGER><EXPENSES>Meta Ads \(Direct\)<\/EXPENSES>/);
+  assert.match(tdsLine![2], new RegExp(`<DUTYLEDGER>${tdsLine![1].replace(/[()]/g, '\\$&')}</DUTYLEDGER><TAXRATE>2</TAXRATE><ASSESSABLEAMOUNT>14518.81</ASSESSABLEAMOUNT><TAX>290.37</TAX>`));
+  // Only the TDS line carries it; the send guard still accepts the voucher (no master tags).
+  assert.equal(xml.match(/TAXOBJECTALLOCATIONS\.LIST>/g)?.length, 2);
+  const snap = buildVoucher(bill({ headId: 'snapmint', taxable: 1619.78, igst: 291.56, total: 1911.34 }));
+  assert.match(X.voucherXml(snap), /<CATEGORY>Commission\/Brokerage - 194H<\/CATEGORY>/);
+  // A section with no known nature name (194J) gets no link; a bill with no TDS gets none.
+  const shopflo = buildVoucher(bill({ headId: 'shopflo', taxable: 9247, igst: 1664.46, total: 10911.46 }));
+  assert.ok(shopflo.tds);
+  assert.doesNotMatch(X.voucherXml(shopflo), /TAXOBJECTALLOCATIONS/);
+  assert.doesNotMatch(X.voucherXml(buildVoucher(bill({ headId: 'blinkit' }))), /TAXOBJECTALLOCATIONS/);
+});
+
+test('TDS link: Flipkart names the ad ledger and the ad lines as the base', async () => {
+  const X = await import('../../client/src/data/expenseVouchers/exports.ts');
+  const learned = { partyLedger: 'Flipkart Seller Account', partyHow: 'gstin', pastVouchers: 8, tdsSeen: { with: 0, of: 8 }, expenseLedgers: [
+    { ledger: 'Flipkart -Commision Fees', count: 8 }, { ledger: 'Fixed Fees-Flipkart', count: 8 }, { ledger: 'Flipkart Ad Services Fee', count: 6 }] } as never;
+  const v = buildVoucher(bill({ headId: 'flipkart', supplier: 'Flipkart Internet Private Limited', taxable: 1459.92, igst: 262.79, total: 1722.71, learned,
+    items: [{ description: 'Fixed Fee', amount: 124 }, { description: 'Commission Fee', amount: 331.92 }, { description: 'Ad Services Fee', amount: 1004 }] }));
+  const xml = X.voucherXml(v);
+  assert.match(xml, /<EXPENSES>Flipkart Ad Services Fee<\/EXPENSES>/);
+  assert.match(xml, /<ASSESSABLEAMOUNT>1004\.00<\/ASSESSABLEAMOUNT><TAX>20\.08<\/TAX>/);
+  const { assertVoucherCreateOnly } = await import('../src/connectors/tally/send.ts');
+  const env = `<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME></REQUESTDESC><REQUESTDATA>${xml}</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
+  assert.doesNotThrow(() => assertVoucherCreateOnly(env));
+});

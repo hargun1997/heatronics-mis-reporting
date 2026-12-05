@@ -325,7 +325,8 @@ export interface Voucher {
   head: Head;
   voucherType: string;
   tax: TaxCall;
-  tds: { section: string; rate: number; amount: number } | null;
+  /** `base` = the amount the TDS is on (the taxable value, or the ad lines for Flipkart). */
+  tds: { section: string; rate: number; amount: number; base?: number } | null;
   lines: Line[];
   status: VoucherStatus;
   issues: string[];
@@ -513,7 +514,7 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   // Paise kept, cut down to the paisa (founder, 5 Dec 2026: "keep the paise"; books: Shopflo ₹9,247 × 2 % = ₹184.94, Amazon ADS ₹5,828.12).
   const tdsBase = adBase ?? b.taxable;
   const tdsAmount = (rate: number) => Math.floor(tdsBase * rate * 100 + 1e-6) / 100;
-  const tds = tdsRule ? { ...tdsRule, amount: tdsAmount(tdsRule.rate) } : null;
+  const tds = tdsRule ? { ...tdsRule, amount: tdsAmount(tdsRule.rate), base: r2(tdsBase) } : null;
   if (tds) add('Cr', 'tds', 'tds', (o.tds === undefined ? b.learned?.tdsLedger : undefined) ?? t?.tds[tds.section] ?? `TDS Payable ${tds.section}`, tds.amount);
   // Amazon ADS bills: Amazon pays the TDS back, so the books debit "TDS (Amazon)" and the party keeps the full bill.
   const recover = tds && head.tdsRecover ? head.tdsRecover : undefined;
