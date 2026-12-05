@@ -19,7 +19,8 @@ export function SendToTally({ tool, month, items, onCreated }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [log, setLog] = useState<SendLog | null>(null);
   const load = useCallback(() => { sendStatus().then(setSt).catch(() => setSt(null)); }, []);
-  useEffect(load, [load]);
+  // Read again when the person comes back to the tab: a status read while the server started can say "not connected" for a moment.
+  useEffect(() => { load(); const f = () => load(); window.addEventListener('focus', f); return () => window.removeEventListener('focus', f); }, [load]);
 
   const total = items.reduce((a, i) => a + i.amount, 0);
   const send = async () => {

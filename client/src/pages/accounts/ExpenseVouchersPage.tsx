@@ -412,12 +412,12 @@ export function ExpenseVouchersPage() {
   }, [bills, files, accepted, skipped, loaded, month, sample]);
 
   const ctx: Ctx | undefined = useMemo(() => (context && !sample ? { tax: context.tax, known: new Set(context.ledgers), types: context.voucherTypes ?? [], billWise: context.billWise ? new Set(context.billWise) : undefined } : undefined), [context, sample]);
-  const vouchers = useMemo(() => buildVouchers(bills, new Set(), ctx).map((v): Voucher => {
+  const vouchers = useMemo(() => buildVouchers(bills, new Set(), ctx, sample ? undefined : month).map((v): Voucher => {
     if (skipped.has(v.id)) return { ...v, status: 'skip' };
-    if (v.status === 'exported') return v;
+    if (v.status === 'exported' || v.otherMonth) return v;
     if (accepted.has(v.id)) return { ...v, status: 'ready' };
     return v;
-  }), [bills, accepted, skipped, ctx]);
+  }), [bills, accepted, skipped, ctx, month, sample]);
 
   const n = {
     check: vouchers.filter((v) => v.status === 'check').length,

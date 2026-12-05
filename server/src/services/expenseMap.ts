@@ -661,7 +661,7 @@ Example vouchers:
 - Download: Seller Central → https://sellercentral.amazon.in/tax/seller-fee-invoices (all invoices of the month).
 
 ## Ads invoices
-- Meta: one VAT invoice ("FBADS-605-…") per paid transaction — several per month; book each (Purchase-Expense, Dr Meta Ads (Direct) + GST input, Cr Facebook India Online Services Private Limited, TDS per the CA flag). Download from Billing hub → Payment activity, filter Payment status = Paid.
+- Meta: one VAT invoice ("FBADS-605-…") per paid transaction — several per month; book each (Purchase-Expense, Dr Meta Ads (Direct) + GST input, Cr Facebook India Online Services Private Limited, TDS 194C 2 %; voucher date = 1 day before the bill date, as Meta bills the spend of the day before; the bill of the 1st belongs to the month before). Download from Billing hub → Payment activity, filter Payment status = Paid.
 - Google Ads: one invoice per month (Billing → Documents → Invoice); Purchase-Expense, Dr Google Ads (Direct) + GST input, Cr Google India Pvt Ltd.
 
 ## Blinkit fee invoices (Purchase-Expense; Cr Blink Commerce Private Limited (<state of invoice>); GST input)

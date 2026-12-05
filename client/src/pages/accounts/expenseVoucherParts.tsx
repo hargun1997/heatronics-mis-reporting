@@ -48,12 +48,12 @@ export function TallyVoucher({ v, edit, voucherTypes = [], ledgers = [], onChang
           </label>
         ) : <span className="text-sm font-semibold text-slate-900">{v.voucherType}</span>}
         <span className="flex items-center gap-2 text-xs text-slate-600">
-          No. Auto · {b.date ? dayLabel(b.date) : 'No date'}
+          No. Auto · {v.date ? dayLabel(v.date) : 'No date'}{v.date && b.date && v.date !== b.date ? ` (bill ${dayLabel(b.date)})` : ''}
           {!edit && <StatusPill size="sm" toneName={STATUS[v.status].tone} dot>{STATUS[v.status].word}</StatusPill>}
         </span>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-3 py-2 text-xs">
-        <dt className="text-slate-600">Supplier invoice</dt><dd className="font-mono text-slate-900">{b.billNo || 'Not read'}</dd>
+        <dt className="text-slate-600">Supplier invoice</dt><dd className="font-mono text-slate-900">{b.billNo || 'Not read'}{b.date ? <span className="font-sans text-slate-600"> · dated {dayLabel(b.date)}</span> : null}</dd>
         <dt className="text-slate-600">Party A/c name</dt><dd className="truncate text-slate-900">{party?.ledger}</dd>
       </dl>
       <div className="border-t border-slate-200">

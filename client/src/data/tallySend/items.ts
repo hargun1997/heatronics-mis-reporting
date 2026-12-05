@@ -10,7 +10,7 @@ import { lastDay, salaryXml, type SalarySettings, type SalaryVoucher } from '../
 export function expenseSendItems(vs: Voucher[]): SendItem[] {
   return exportable(vs).map((v) => {
     const party = v.lines.find((l) => l.kind === 'party')?.ledger ?? v.bill.supplier;
-    return { key: v.id, label: `${party} · ${v.bill.billNo}${isCredit(v.bill) ? ' (credit note)' : ''}`, ref: v.bill.billNo, party, date: v.bill.date, type: v.voucherType,
+    return { key: v.id, label: `${party} · ${v.bill.billNo}${isCredit(v.bill) ? ' (credit note)' : ''}`, ref: v.bill.billNo, party, date: v.date ?? v.bill.date, type: v.voucherType,
       amount: Math.abs(v.bill.total), xml: tallyXml([v]) };
   });
 }

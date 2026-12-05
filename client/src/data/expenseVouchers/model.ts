@@ -42,6 +42,8 @@ export interface Head {
   rcmRate?: number;
   /** Every line of the bill goes on the ONE expense ledger (ad invoices: campaign lines are not fee kinds). */
   oneLedger?: boolean;
+  /** The supplier dates each bill the day after the spend (Meta, founder 5 Dec 2026): the voucher is dated the day before the bill. */
+  billDayBefore?: boolean;
   /** TDS the platform pays back: Dr this receivable, the party keeps the full bill (Amazon ADS bills: "TDS (Amazon)", Tally export 5 Dec 2026). */
   tdsRecover?: string;
   /** TDS only on the ad lines of the bill (founder, 5 Dec 2026: marketplace commission and fees carry no TDS under 194-O; ads do). */
@@ -63,7 +65,7 @@ export const HEADS: Head[] = [
   { id: 'amazon', tdsRecover: 'TDS (Amazon)', label: 'Amazon', files: 'Fee and Ads invoices', partyLedger: 'Amazon Expenses (Creditors)', expenseLedger: 'Amazon Fees (Generic)', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
   { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller Account', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, tdsOnAds: true, confirmed: true },
   { id: 'blinkit', label: 'Blinkit', files: 'Ads and service tax invoices (PDF). Payout Excel files are not bills', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Advertising', settle: 'creditor', confirmed: true },
-  { id: 'meta', label: 'Meta ads', files: 'Monthly ad invoices', partyLedger: 'Facebook India Online Services Private Limited', expenseLedger: 'Meta Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, oneLedger: true, confirmed: true },
+  { id: 'meta', label: 'Meta ads', files: 'Monthly ad invoices', partyLedger: 'Facebook India Online Services Private Limited', expenseLedger: 'Meta Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, oneLedger: true, billDayBefore: true, confirmed: true },
   { id: 'google', label: 'Google ads', files: 'Monthly ad invoices', partyLedger: 'Google India Pvt Ltd', expenseLedger: 'Google Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, oneLedger: true, confirmed: true },
   { id: 'snapmint', label: 'Snapmint', files: 'Commission invoice', partyLedger: 'Snapmint Collection', expenseLedger: 'BNPL Processing Fee - Snapmint', settle: 'collection', tds: { section: '194H', rate: 0.02 }, confirmed: true },
   { id: 'easebuzz', label: 'Easebuzz', files: 'MDR invoice', partyLedger: 'Easebuzz Collection A/c', expenseLedger: 'PG Transaction Fee - Easebuzz', settle: 'collection', tds: { section: '194H', rate: 0.02 }, confirmed: true },
@@ -362,6 +364,10 @@ export interface Voucher {
   /** `base` = the amount the TDS is on (the taxable value, or the ad lines for Flipkart). */
   tds: { section: string; rate: number; amount: number; base?: number } | null;
   lines: Line[];
+  /** Voucher date (YYYY-MM-DD). = the bill date, or the day before it for a head with `billDayBefore` (Meta). */
+  date: string;
+  /** The voucher date falls in an earlier month than the one being booked: never approved here. */
+  otherMonth?: boolean;
   status: VoucherStatus;
   issues: string[];
   /** Ledgers this voucher needs that the Tally masters do not have. The tool never makes them: a person creates them in Tally. */
@@ -441,7 +447,13 @@ export function rightFamily(type: string, credit: boolean): boolean {
   return credit ? /debit note/i.test(type) : /purchase/i.test(type);
 }
 
-export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambiguous?: string | null; ctx?: Ctx } = {}): Voucher {
+const dayBefore = (iso: string) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
+const MONTH_WORDS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const monthWord = (ym: string) => `${MONTH_WORDS[Number(ym.slice(5, 7)) - 1] ?? ym} ${ym.slice(0, 4)}`;
+
+/** `month` (YYYY-MM): the month being booked. A voucher dated before it (a Meta bill of the 1st = spend of the last day of the month
+ *  before) belongs to that month and is not booked again here. */
+export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambiguous?: string | null; ctx?: Ctx; month?: string } = {}): Voucher {
   // Old reads of a credit note may carry minus amounts: the voucher works on positive amounts and flips the sides.
   if (b.total < 0 || b.taxable < 0) {
     const a = Math.abs;
@@ -597,7 +609,12 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   // Founder, 5 Dec 2026: a paper with no invoice number is not booked. If the reader missed the number, type it: the voucher comes back.
   const noInvoice = !b.billNo?.trim();
   if (noInvoice && !b.paidByCredit) issues.unshift('No invoice number: not booked. If the bill has one, type it in Bill no.');
-  const status: VoucherStatus = b.exportedIn ? 'exported' : opts.duplicateOf || b.paidByCredit || noInvoice ? 'skip'
+  // Meta dates each bill the day after the spend: the voucher takes the spend day (founder, 5 Dec 2026). Credit notes keep their own date.
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(b.date);
+  const date = head.billDayBefore && !credit && validDate ? dayBefore(b.date) : b.date;
+  const otherMonth = !!opts.month && validDate && date.slice(0, 7) < opts.month;
+  if (otherMonth) issues.unshift(`This bill is for spend on ${date}. It belongs to ${monthWord(date.slice(0, 7))}: book it there, not again here.`);
+  const status: VoucherStatus = b.exportedIn ? 'exported' : opts.duplicateOf || b.paidByCredit || noInvoice || otherMonth ? 'skip'
     : opts.ambiguous || b.confidence < 0.9 ? 'ambiguous' : issues.length ? 'check' : 'review';
   return {
     id: b.id,
@@ -607,6 +624,8 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
     tax,
     tds,
     lines,
+    date,
+    otherMonth: otherMonth || undefined,
     status,
     issues,
     toCreate,
@@ -614,7 +633,7 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
     billWise: !opts.ctx?.billWise || opts.ctx.billWise.has(lines.find((l) => l.kind === 'party')?.ledger ?? ''),
     narration: o.narration?.trim() || (credit
       ? `${b.supplier} credit note ${b.billNo} dated ${b.date}${b.againstBill ? ` against bill ${b.againstBill}` : ''}. Read from ${b.file}.`
-      : `${b.supplier} bill ${b.billNo} dated ${b.date}. ${SETTLE_WORDS[head.settle]}. Read from ${b.file}.`),
+      : `${b.supplier} bill ${b.billNo} dated ${b.date}${date !== b.date ? ` (spend of ${date})` : ''}. ${SETTLE_WORDS[head.settle]}. Read from ${b.file}.`),
   };
 }
 
@@ -624,7 +643,7 @@ export const balanced = (v: Voucher) => Math.abs(drTotal(v) - crTotal(v)) < 0.01
 export const gstOf = (b: Bill) => r2(b.igst + b.cgst + b.sgst);
 
 /** Build every voucher; a bill number seen twice for one supplier (or already in Tally) is a duplicate. */
-export function buildVouchers(bills: Bill[], booked: Set<string> = new Set(), ctx?: Ctx): Voucher[] {
+export function buildVouchers(bills: Bill[], booked: Set<string> = new Set(), ctx?: Ctx, month?: string): Voucher[] {
   const seen = new Map<string, { file: string; total: number }>();
   return bills.map((b) => {
     const base = `${(b.supplierGstin ?? b.supplier).toUpperCase()}|${b.billNo.toUpperCase()}`;
@@ -637,7 +656,7 @@ export function buildVouchers(bills: Bill[], booked: Set<string> = new Set(), ct
     const dup = inTally ?? (first && sameAmount ? first.file : null);
     const ambiguous = !inTally && first && !sameAmount
       ? `The same bill number is in ${first.file} with ${Math.abs(first.total).toFixed(2)} as the total. Check which one is right.` : null;
-    return buildVoucher(b, { duplicateOf: dup, ambiguous, ctx });
+    return buildVoucher(b, { duplicateOf: dup, ambiguous, ctx, month });
   });
 }
 
