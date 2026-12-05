@@ -33,6 +33,7 @@ const GstRefundPage = lazyPage(() => import('./pages/accounts/GstRefundPage'), '
 const ExpenseVouchersPage = lazyPage(() => import('./pages/accounts/ExpenseVouchersPage'), 'ExpenseVouchersPage');
 const BankVouchersPage = lazyPage(() => import('./pages/accounts/BankVouchersPage'), 'BankVouchersPage');
 const SalaryVouchersPage = lazyPage(() => import('./pages/accounts/SalaryVouchersPage'), 'SalaryVouchersPage');
+const EmployeesPage = lazyPage(() => import('./pages/hr/EmployeesPage'), 'EmployeesPage');
 
 function App() {
   return (
@@ -127,6 +128,7 @@ function App() {
           <Route path="accounts/expense-vouchers" element={<ExpenseVouchersPage />} />
           <Route path="accounts/bank-vouchers" element={<BankVouchersPage />} />
           <Route path="accounts/salary-vouchers" element={<SalaryVouchersPage />} />
+          <Route path="hr" element={<EmployeesPage />} />
           <Route path="gst-refund" element={<Navigate to="/accounts/gst-refund" replace />} />
 
           {/* Back-compat redirects from old routes */}
