@@ -6,6 +6,7 @@
 // last raw answers, to check the XML shape).
 // ----------------------------------------------------------------------------
 
+import { sendWaiting } from './yield.js';
 import type { Credentials } from '../types.js';
 import { readJson, writeJson } from '../../ingest/objectStore.js';
 import { post } from '../sources/tally.js';
@@ -172,7 +173,7 @@ export async function pullBooks(creds: Credentials, opts: { force?: boolean; mas
       masters = true;
     }
     for (const period of opts.periods ?? fyMonthsTo(now)) {
-      if (deadline - Date.now() < 15_000) break;
+      if (deadline - Date.now() < 15_000 || sendWaiting()) break;
       // One day at a time: a whole exploded month is too big for one Tally answer (it timed out behind the 120 s
       // proxy), and Tally always honours the one-day range with SVCURRENTDATE. Resumable across pulls.
       const part = await readJson<PartialBooks | null>(`tally/books-partial-${period}`, null);
@@ -194,7 +195,7 @@ export async function pullBooks(creds: Credentials, opts: { force?: boolean; mas
       let dayError: string | null = null;
       for (const day of days) {
         if (done.has(day)) continue;
-        if (deadline - Date.now() < 12_000) { complete = false; break; }
+        if (deadline - Date.now() < 12_000 || sendWaiting()) { complete = false; break; }
         let dx: string;
         try {
           dx = await post(creds, dayBookDayEnvelope(day, creds.company), Math.min(deadline - Date.now() - 2_000, 78_000));

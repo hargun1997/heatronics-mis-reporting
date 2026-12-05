@@ -141,3 +141,19 @@ test('a live read is the truth: a voucher the MIS sent before and someone delete
   });
   assert.equal(log.items[0].status, 'created');
 });
+
+test('a send goes before background Tally reads: the flag is up while a send waits for the lock', async () => {
+  const Y = await import('../src/connectors/tally/yield.ts');
+  const { withTallyLock } = await import('../src/connectors/tally/snapshots.ts');
+  let release!: () => void;
+  const background = withTallyLock(() => new Promise<void>((r) => { release = r; }));
+  let seen = false;
+  const send = Y.asPriority(() => withTallyLock(async () => 'sent'));
+  await new Promise((r) => setTimeout(r, 5));
+  seen = Y.sendWaiting();
+  release();
+  await background;
+  assert.equal(await send, 'sent');
+  assert.equal(seen, true, 'background loops see a waiting send');
+  assert.equal(Y.sendWaiting(), false);
+});

@@ -963,7 +963,9 @@ gets 90 s and one more try; when Tally still does not answer, a stored copy of t
 the stored month; `STORED_MAX_AGE_MS`) stands in, plus every voucher the MIS created in its last 30 sends (`sentBefore`, ONLY with a stored copy: a live read is the truth, so a voucher deleted in Tally is sent again); the result says which
 copy was used. Older or no copy = not sent, with Tally's error and what to do. Voucher rules (TDS by head, 194J technical vs professional)
 are the same in the expense tool, the booking assistant prompt, the expense advisor, `expenseMap.ts`, the handbook and the task checklist.
-UNVERIFIED until the first live send: Tally's answer tags over HTTP for an import.
+**Send goes first (5 Dec 2026: a send waited ~minutes behind the poll's books sweep inside `withTallyLock`):** a send takes the lock through
+`yield.ts asPriority`; while it waits, the poll's month loop, its books sweep (not started, or stopped between days) and the statements pull
+stop at their next safe point (`sendWaiting`, all resumable). UNVERIFIED until the first live send: Tally's answer tags over HTTP for an import.
 
 ## Bank vouchers (`/accounts/bank-vouchers`, founder 4 Dec 2026; opens from Expense vouchers, palette-only)
 Bank statement → the Payment / Receipt / Contra vouchers Tally does not have → Tally XML + check guide. READ ONLY on Tally.

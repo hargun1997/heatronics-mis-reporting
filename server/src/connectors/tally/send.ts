@@ -20,6 +20,7 @@ import type { Credentials } from '../types.js';
 import { endpoint, tallyLineError, decode } from '../sources/tally.js';
 import { readJson, writeJson } from '../../ingest/objectStore.js';
 import { pullDay, storedDay } from './bookStore.js';
+import { asPriority } from './yield.js';
 import type { TallyVoucher } from './books.js';
 import { withTallyLock } from './snapshots.js';
 
@@ -135,7 +136,7 @@ export interface SendDeps {
   /** Vouchers the MIS created in earlier sends (so a voucher sent after the stored copy is still seen). */
   sent?: () => Promise<TallyVoucher[]>;
 }
-const realDeps: SendDeps = { pull: pullDay, post: (c, x) => postVoucher(c, x), now: Date.now, lock: withTallyLock, save: saveLog, stored: storedDay, sent: sentBefore };
+const realDeps: SendDeps = { pull: pullDay, post: (c, x) => postVoucher(c, x), now: Date.now, lock: (fn) => asPriority(() => withTallyLock(fn)), save: saveLog, stored: storedDay, sent: sentBefore };
 
 /** A stored day may stand in for the live read only when it was read in the last STORED_MAX_AGE_MS (6 h; founder 5 Dec 2026: the live
  *  month-end day read timed out while TallyPrime was busy with the books sweep). */
@@ -209,7 +210,7 @@ export async function runSend(creds: Credentials, tool: SendTool, month: string,
 /** Starts a send and waits up to WAIT_MS. One send per instance at a time. */
 let busy = false;
 export async function startSend(creds: Credentials, tool: SendTool, month: string, items: SendItem[], by: string | undefined, waitMs = WAIT_MS): Promise<SendJob> {
-  if (busy) throw new Error('A send to Tally is running. Wait for it to finish.');
+  if (busy) throw new Error('A send to Tally is running. Its result shows when Tally answers (a scheduled Tally read stops first). Wait for it.');
   busy = true;
   const id = randomUUID();
   jobs.set(id, { status: 'running', id, startedAt: new Date().toISOString(), done: 0, of: items.length });

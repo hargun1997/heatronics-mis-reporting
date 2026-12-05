@@ -152,6 +152,7 @@ async function reach(creds: Credentials, state: TallyState): Promise<void> {
 // One Tally request stream at a time (TallyPrime Silver is single-user): the scheduled poll, Pull now and the
 // statements pull queue behind each other in this instance.
 let chain: Promise<unknown> = Promise.resolve();
+import { sendWaiting } from './yield.js';
 export function withTallyLock<T>(fn: () => Promise<T>): Promise<T> {
   const run = chain.then(fn, fn);
   chain = run.catch(() => undefined);
@@ -184,6 +185,7 @@ async function pollTallyNow(creds: Credentials, opts: { force?: boolean; now?: n
   let tbFailed: string | null = null;
   const empty: string[] = [];
   for (const period of monthsToPull(now)) {
+    if (sendWaiting() && done.length) break; // a person's send waits: stop here, the next poll goes on
     try {
       const r = await pullMonth(creds, period, state, !done.length && !empty.length);
       if (r.pnl) done.push(period); else empty.push(period);
@@ -205,7 +207,7 @@ async function pollTallyNow(creds: Credentials, opts: { force?: boolean; now?: n
   await writeJson('tally/state', state);
   // While Tally is open, also refresh the stored books (masters daily, Day Books) in what is left of ~4 min.
   let books = '';
-  if (done.length && !failed && !opts.skipBooks) {
+  if (done.length && !failed && !opts.skipBooks && !sendWaiting()) {
     const b = await pullBooksSweep(creds, { now, budgetMs: 230_000 - (Date.now() - now) });
     books = `; books: ${[b.masters ? 'masters' : '', ...b.months].filter(Boolean).join(', ') || 'none finished'}${b.sweep.next ? ` (FY pass continues at ${b.sweep.next})` : ' (FY pass done)'}`;
   }
@@ -278,6 +280,7 @@ async function pullStatementsNow(creds: Credentials, opts: { months?: string[]; 
   const failed: { period: string; error: string }[] = [];
   let i = 0;
   for (; i < want.length; i++) {
+    if (sendWaiting() && i > 0) break; // a person's send waits; the rest = remaining
     if (deadline - Date.now() < 45_000) break; // one month = 3 Tally answers; leave room so a month is never cut halfway
     const period = want[i];
     try {
