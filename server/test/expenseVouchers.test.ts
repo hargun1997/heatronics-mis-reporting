@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  balanced, buildVoucher, buildVouchers, detectTax, headById, HOME_GSTIN, ledgerMoves, sampleBills, type Bill,
+  balanced, buildVoucher, buildVouchers, detectTax, headById, HOME_GSTIN, ledgerMoves, sampleBills, splitItems, type Bill,
 } from '../../client/src/data/expenseVouchers/model.ts';
 import { checkGuide, exportable, tallyXml } from '../../client/src/data/expenseVouchers/exports.ts';
 
@@ -46,10 +46,10 @@ test('every sample voucher balances; TDS comes off the party', () => {
   assert.equal(v.lines.find((l) => l.kind === 'party')?.amount, 1160);
 });
 
-test('Tally exports (5 Dec 2026): Amazon ADS TDS goes to "TDS (Amazon)" and the party keeps the full bill; TDS rounds to the rupee; branch bill on the rate ledgers', async () => {
+test('Tally exports (5 Dec 2026): Amazon ADS TDS goes to "TDS (Amazon)" and the party keeps the full bill; TDS keeps the paise (founder rule); branch bill on the rate ledgers', async () => {
   const ads = buildVoucher(bill({ headId: 'amazon', billNo: 'ADS-1', taxable: 1000.6 , igst: 180.11, total: 1180.71 }));
   assert.deepEqual(ads.lines.filter((l) => l.kind === 'tds').map((l) => [l.side, l.ledger, l.amount]), [['Cr', 'TDS Payable 194C', 20.01], ['Dr', 'TDS (Amazon)', 20.01]]);
-  assert.equal(buildVoucher(bill({ headId: 'meta', taxable: 14518.81, igst: 2613.39, total: 17132.2 })).tds?.amount, 290, 'whole rupee');
+  assert.equal(buildVoucher(bill({ headId: 'meta', taxable: 14518.81, igst: 2613.39, total: 17132.2 })).tds?.amount, 290.37, 'paise kept, cut down');
   assert.equal(ads.lines.find((l) => l.kind === 'party')?.amount, 1180.71);
   assert.ok(balanced(ads));
   const hr = buildVoucher(bill({ headId: 'amazon', supplierGstin: '06AACCF3970N1ZY', billedToGstin: '06AAGCH6109J1ZK', igst: 0, cgst: 90, sgst: 90 }),
@@ -342,4 +342,35 @@ test('Day Book 31 Oct 2026: Easebuzz and Snapmint bills carry 194H 2 %, Google a
   assert.deepEqual(headById('snapmint').tds, { section: '194H', rate: 0.02 });
   assert.deepEqual(headById('google').tds, { section: '194C', rate: 0.02 });
   assert.deepEqual(headById('meta').tds, { section: '194C', rate: 0.02 });
+});
+
+test('Tally exports 5 Dec 2026: Flipkart fee bills on "Flipkart Seller Account", TDS on ad lines only, Blinkit no TDS, Shopflo 194J 2 %', () => {
+  assert.equal(headById('flipkart').partyLedger, 'Flipkart Seller Account');
+  assert.deepEqual(headById('flipkart').tds, { section: '194C', rate: 0.02 });
+  assert.equal(headById('flipkart').tdsOnAds, true);
+  assert.equal(headById('blinkit').tds, undefined);
+  assert.deepEqual(headById('shopflo').tds, { section: '194J', rate: 0.02 });
+});
+
+test('Flipkart fee lines: an ad services line goes to the ad ledger (Tally export 5 Dec 2026)', () => {
+  const b = bill({ headId: 'flipkart', supplier: 'Flipkart Internet Private Limited', taxable: 1459.92, igst: 262.79, total: 1722.71,
+    items: [{ description: 'Fixed Fee', amount: 124 }, { description: 'Commission Fee', amount: 331.92 }, { description: 'Ad Services Fee', amount: 1004 }],
+    learned: { partyLedger: 'Flipkart Seller Account', partyHow: 'gstin', pastVouchers: 8, expenseLedgers: [
+      { ledger: 'Flipkart -Commision Fees', count: 8 }, { ledger: 'Fixed Fees-Flipkart', count: 8 }, { ledger: 'Flipkart Ad Services Fee', count: 6 }] } as never });
+  const rows = splitItems(b, 'Flipkart -Commision Fees');
+  const by = Object.fromEntries(rows.map((r) => [r.ledger, r.amount]));
+  assert.equal(by['Flipkart Ad Services Fee'], 1004);
+  assert.equal(by['Fixed Fees-Flipkart'], 124);
+  assert.equal(by['Flipkart -Commision Fees'], 331.92);
+});
+
+test('Flipkart: 194C 2 % on the ad lines only; commission and fixed fee carry none; a bill with no ad line has no TDS', () => {
+  const learned = { partyLedger: 'Flipkart Seller Account', partyHow: 'gstin', pastVouchers: 8, tdsSeen: { with: 0, of: 8 }, expenseLedgers: [
+    { ledger: 'Flipkart -Commision Fees', count: 8 }, { ledger: 'Fixed Fees-Flipkart', count: 8 }, { ledger: 'Flipkart Ad Services Fee', count: 6 }] } as never;
+  const mixed = buildVoucher(bill({ headId: 'flipkart', supplier: 'Flipkart Internet Private Limited', taxable: 1459.92, igst: 262.79, total: 1722.71, learned,
+    items: [{ description: 'Fixed Fee', amount: 124 }, { description: 'Commission Fee', amount: 331.92 }, { description: 'Ad Services Fee', amount: 1004 }] }));
+  assert.equal(mixed.tds?.amount, 20.08); // 2 % of ₹1,004 only
+  const feesOnly = buildVoucher(bill({ headId: 'flipkart', supplier: 'Flipkart Internet Private Limited', taxable: 455.92, igst: 82.07, total: 537.99, learned,
+    items: [{ description: 'Fixed Fee', amount: 124 }, { description: 'Commission Fee', amount: 331.92 }] }));
+  assert.equal(feesOnly.tds, null);
 });

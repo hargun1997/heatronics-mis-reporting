@@ -912,14 +912,18 @@ CONSIGNEEGSTIN, GSTREGISTRATION / CMPGSTIN / CMPGSTSTATE (confirmed by the expor
 details (`/context` `billWise`, `Ctx.billWise`, `Voucher.billWise`; "Amazon Expenses (Creditors)" has none). Lines, signs, ledgers and tags of
 that bill compared one to one: all equal. Never VOUCHERNUMBER / GUID / MASTERID / ALTERID / REMOTEID (Tally numbers; ids alter).
 **8 more Tally exports (5 Dec 2026: KA / HR Amazon, ADS, Meta invoice + debit note, Delhivery, Porter, Shiprocket):** rebuilt one by one;
-6 equal line for line, signs and bill allocations included. Rules taken from them: TDS rounds to the whole rupee; Amazon ADS TDS goes Cr TDS
-Payable 194C + Dr "TDS (Amazon)" (`Head.tdsRecover`, paise kept, cut down) and the party keeps the full bill (`Voucher.tdsRecovered`); a
+6 equal line for line, signs and bill allocations included. Rules taken from them: (TDS rounding superseded: founder, 5 Dec 2026, "keep the paise": every TDS = base × rate cut down to the paisa); Amazon ADS TDS goes Cr TDS
+Payable 194C + Dr "TDS (Amazon)" (`Head.tdsRecover`) and the party keeps the full bill (`Voucher.tdsRecovered`); a
 bill-wise party gets New Ref = full bill + a minus New Ref for the TDS; every non-party line sits on the side opposite the party
 (ISDEEMEDPOSITIVE Yes with a plus amount for the TDS line of a bill); a branch-billed bill uses the same rate ledgers ("CGST Input - 9%"),
 not branch ledgers; domestic reverse charge (Porter GTA) posts NO GST / RCM lines (the expense ledger carries "reverse charge applicable");
 Amazon's default expense ledger = "Amazon Fees (Generic)" (no "Amazon Fees" ledger). Not copied: Porter's allocation that holds the RCM GST
 (₹21,527.10 / −₹1,435.10, same net) and the Meta debit note's −₹0.45 allocation (the tool writes the full note). Tally exports are UTF-16.
-TDS per head checked on the 31 Oct 2026 Day Book: 194C 2 % Meta, Google, Porter, Shiprocket, Delhivery; 194H 2 % Snapmint and Easebuzz (Easebuzz had none before). UNVERIFIED: Flipkart, Blinkit and Shopflo (no bill in the samples; Blinkit parties are per state, "Blink Commerce Private Limited (Haryana)" …).
+TDS per head checked on the 31 Oct 2026 Day Book: 194C 2 % Meta, Google, Porter, Shiprocket, Delhivery; 194H 2 % Snapmint and Easebuzz (Easebuzz had none before). **Flipkart, Blinkit, Shopflo exports (5 Dec 2026):** Flipkart fee bill = party "Flipkart Seller Account" (not "Seller A/c"), lines Fixed
+Fees-Flipkart / Flipkart -Commision Fees / Flipkart Ad Services Fee; TDS 194C 2 % on the AD lines only (`Head.tdsOnAds`, founder 5 Dec 2026: commission and fees carry no TDS under 194-O / CBDT Circular 20/2023, ads do; the books had none); Blinkit = the state party "Blink Commerce Private Limited
+(<State>)" (found by GSTIN), NO TDS; Shopflo = 194J 2 % with paise (₹184.94). Fee-line words: "Ad",
+"Ads", "Advertising", "Marketing" = one word (`wordsOf`), and an item named exactly like a ledger takes it. All 3 rebuilt: Flipkart same,
+Blinkit same lines (the books' bill reference also clears a UP credit note), Shopflo differs only by the TDS paise.
 
 ## Send to Tally (founder, 5 Dec 2026: "build this but keep it deactivated, I will activate it later")
 The ONLY path in the MIS that writes to Tally: `server/src/connectors/tally/send.ts` (own sender `postVoucher`; every other request still

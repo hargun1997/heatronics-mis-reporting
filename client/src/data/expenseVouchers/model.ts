@@ -42,6 +42,8 @@ export interface Head {
   oneLedger?: boolean;
   /** TDS the platform pays back: Dr this receivable, the party keeps the full bill (Amazon ADS bills: "TDS (Amazon)", Tally export 5 Dec 2026). */
   tdsRecover?: string;
+  /** TDS only on the ad lines of the bill (founder, 5 Dec 2026: marketplace commission and fees carry no TDS under 194-O; ads do). */
+  tdsOnAds?: boolean;
   confirmed: boolean;
 }
 
@@ -49,8 +51,8 @@ export interface Head {
 // They are only a first guess: a name is matched to the Tally masters (`resolveLedger`), and the party's own past vouchers win.
 export const HEADS: Head[] = [
   { id: 'amazon', tdsRecover: 'TDS (Amazon)', label: 'Amazon', files: 'Fee and Ads invoices', partyLedger: 'Amazon Expenses (Creditors)', expenseLedger: 'Amazon Fees (Generic)', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
-  { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller A/c', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
-  { id: 'blinkit', label: 'Blinkit', files: 'Ads and service tax invoices (PDF). Payout Excel files are not bills', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Advertising', settle: 'creditor', tds: { section: '194C', rate: 0.02 }, confirmed: true },
+  { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller Account', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, tdsOnAds: true, confirmed: true },
+  { id: 'blinkit', label: 'Blinkit', files: 'Ads and service tax invoices (PDF). Payout Excel files are not bills', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Advertising', settle: 'creditor', confirmed: true },
   { id: 'meta', label: 'Meta ads', files: 'Monthly ad invoices', partyLedger: 'Facebook India Online Services Private Limited', expenseLedger: 'Meta Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, oneLedger: true, confirmed: true },
   { id: 'google', label: 'Google ads', files: 'Monthly ad invoices', partyLedger: 'Google India Pvt Ltd', expenseLedger: 'Google Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, oneLedger: true, confirmed: true },
   { id: 'snapmint', label: 'Snapmint', files: 'Commission invoice', partyLedger: 'Snapmint Collection', expenseLedger: 'BNPL Processing Fee - Snapmint', settle: 'collection', tds: { section: '194H', rate: 0.02 }, confirmed: true },
@@ -333,7 +335,9 @@ export function ledgersToCreate(vs: Voucher[]): { ledger: string; kind: Line['ki
 }
 
 const STOPW = new Set(['fee', 'fees', 'charge', 'charges', 'amazon', 'shiprocket', 'flipkart', 'service', 'services', 'the', 'and', 'for', 'with', 'india', 'pvt', 'ltd', 'fba']);
-const wordsOf = (s: string) => new Set((s.toLowerCase().replace(/charge\s*back/g, 'chargeback').match(/[a-z]{3,}/g) ?? []).filter((w) => !STOPW.has(w)));
+// "Ad", "Ads", "Advertising" and "Marketing" are one idea ("Flipkart Ad Services Fee" had no word left after the stop words).
+const wordsOf = (s: string) => new Set((s.toLowerCase().replace(/charge\s*back/g, 'chargeback').replace(/\b(ads?|advert\w*|marketing)\b/g, 'advert')
+  .match(/[a-z]{3,}/g) ?? []).filter((w) => !STOPW.has(w)));
 /** Two words are the same when equal, or when they share their first 7 letters (Tally's "Processig" = "Processing"). */
 const sameWord = (a: string, b: string) => a === b || (a.length >= 7 && b.length >= 7 && a.slice(0, 7) === b.slice(0, 7));
 /** Fee lines → expense ledgers (summed per ledger). No usable lines = one line on the main ledger. */
@@ -348,8 +352,9 @@ export function splitItems(b: Bill, main: string, known?: Set<string>): { ledger
   const out = new Map<string, { ledger: string; amount: number; unmatched: string[] }>();
   for (const it of items) {
     const w = [...wordsOf(it.description)];
-    let best = '', score = 0;
-    for (const l of pool) {
+    const exact = pool.find((l) => l.toLowerCase().trim() === it.description.toLowerCase().trim());
+    let best = exact ?? '', score = exact ? 99 : 0;
+    for (const l of exact ? [] : pool) {
       const lw = [...wordsOf(l)];
       const s = w.filter((x) => lw.some((y) => sameWord(x, y))).length;
       if (s > score) { best = l; score = s; } // ties keep the earlier (more used) ledger
@@ -479,11 +484,15 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
   const neverInBooks = !!seen && seen.with === 0 && seen.of >= (b.learned?.basis === 'series' ? 1 : 2);
   const usualInBooks = !!seen && seen.with > 0 && seen.with * 2 >= seen.of;
   const learnedSection = sectionOf(b.learned?.tdsLedger);
-  const defaultTds = isCr || b.paidByCredit || b.foreign || isOidar(b.supplierGstin) || neverInBooks ? null
+  // Ads-only heads (Flipkart): the base is the ad lines; a bill with none carries no TDS. The books never deducted, so learning is ignored.
+  const isAdLedger = (n: string) => /\bads?\b|advert|marketing/i.test(n);
+  const adBase = head.tdsOnAds ? r2(split.filter((r) => isAdLedger(r.ledger)).reduce((a, r) => a + r.amount, 0)) : null;
+  const defaultTds = isCr || b.paidByCredit || b.foreign || isOidar(b.supplierGstin) || (neverInBooks && !head.tdsOnAds) || adBase === 0 ? null
     : head.tds ?? (usualInBooks && learnedSection ? { section: learnedSection, rate: 0.02 } : null);
   const tdsRule = o.tds !== undefined ? o.tds : defaultTds;
-  // Whole rupee, as the books; a TDS the platform pays back (Amazon ADS) keeps its paise, cut down (₹2,91,406.27 × 2 % = ₹5,828.12 in the books).
-  const tdsAmount = (rate: number) => (head.tdsRecover ? Math.floor(b.taxable * rate * 100 + 1e-6) / 100 : Math.round(b.taxable * rate));
+  // Paise kept, cut down to the paisa (founder, 5 Dec 2026: "keep the paise"; books: Shopflo ₹9,247 × 2 % = ₹184.94, Amazon ADS ₹5,828.12).
+  const tdsBase = adBase ?? b.taxable;
+  const tdsAmount = (rate: number) => Math.floor(tdsBase * rate * 100 + 1e-6) / 100;
   const tds = tdsRule ? { ...tdsRule, amount: tdsAmount(tdsRule.rate) } : null;
   if (tds) add('Cr', 'tds', 'tds', (o.tds === undefined ? b.learned?.tdsLedger : undefined) ?? t?.tds[tds.section] ?? `TDS Payable ${tds.section}`, tds.amount);
   // Amazon ADS bills: Amazon pays the TDS back, so the books debit "TDS (Amazon)" and the party keeps the full bill.
