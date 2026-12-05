@@ -12,7 +12,7 @@ import { Router, type Request, type Response } from 'express';
 import { claudeCompleteText, isClaudeConfigured, stripJsonFence, type ClaudePart } from '../services/claudeClient.js';
 import { latestMonths, readMasters, readVouchers } from '../connectors/tally/bookStore.js';
 import { readJson, updateJson, writeJson } from '../ingest/objectStore.js';
-import { learnForBill, ledgerNames, normaliseRead, READ_SYSTEM, taxLedgers, voucherTypes } from '../services/expenseVouchers.js';
+import { billWiseLedgers, learnForBill, ledgerNames, normaliseRead, READ_SYSTEM, taxLedgers, voucherTypes } from '../services/expenseVouchers.js';
 
 const router = Router();
 const h = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) => {
@@ -50,6 +50,7 @@ router.get('/context', h(async (_req, res) => {
     periods: periods.length ? [periods[periods.length - 1], periods[0]].sort() : [],
     tax: taxLedgers(masters, vouchers),
     ledgers: ledgerNames(masters),
+    billWise: masters ? billWiseLedgers(masters) : undefined,
     voucherTypes: voucherTypes(vouchers),
   });
 }));

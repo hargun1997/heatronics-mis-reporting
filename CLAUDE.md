@@ -905,6 +905,12 @@ that charged IGST (Shopify, GSTIN "99…") → no RCM, no ITC, GST into the expe
 invoice no.) → Not booked; a supplier that does not fit the head (`supplierFitsHead`: a Shopify bill in the Shopflo folder) never takes the
 head's party or expense; fee-line matching shares 7-letter stems ("Processig"). `pdfText.readableText`: a scrambled text layer (Porter) goes
 as the PDF. Bank vouchers: `bankFamily`; salary: Journal only. Tests "Nov run" in `server/test/expenseVouchers.test.ts`.
+**XML = Tally's own export (5 Dec 2026, founder sent the export of a booked Up-series Amazon bill):** `voucherXml` writes the same layout:
+OBJVIEW / PERSISTEDVIEW "Invoice Voucher View", VCHENTRYMODE "Accounting Invoice", ISINVOICE Yes, LEDGERENTRIES.LIST, STATENAME (supplier's
+state from its GSTIN), PLACEOFSUPPLY + CONSIGNEESTATENAME + VCHSTATUSTAXUNIT (our registration), GSTREGISTRATIONTYPE Regular, PARTYNAME,
+CONSIGNEEGSTIN, GSTREGISTRATION / CMPGSTIN / CMPGSTSTATE (confirmed by the export). Bill allocation only when the party ledger keeps bill-wise
+details (`/context` `billWise`, `Ctx.billWise`, `Voucher.billWise`; "Amazon Expenses (Creditors)" has none). Lines, signs, ledgers and tags of
+that bill compared one to one: all equal. Never VOUCHERNUMBER / GUID / MASTERID / ALTERID / REMOTEID (Tally numbers; ids alter).
 UNVERIFIED: head ledgers marked `confirmed: false` and the TDS rate per head (194C 2 % ads / platforms, 194H Snapmint, 194J Shopflo).
 
 ## Send to Tally (founder, 5 Dec 2026: "build this but keep it deactivated, I will activate it later")

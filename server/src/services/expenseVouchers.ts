@@ -321,6 +321,8 @@ export function taxLedgers(masters: Pick<TallyMasters, 'ledgers'> | null, vouche
 
 /** Ledger names for the page's check (every master ledger). */
 export const ledgerNames = (masters: Pick<TallyMasters, 'ledgers'> | null) => (masters?.ledgers ?? []).map((l) => l.name);
+/** Ledgers that keep bill-wise details (a voucher on them carries a bill allocation; on the others Tally keeps none). */
+export const billWiseLedgers = (masters: Pick<TallyMasters, 'ledgers'> | null) => (masters?.ledgers ?? []).filter((l) => l.billWise).map((l) => l.name);
 
 /** Voucher types for expense bills that the books already use (purchase / journal / debit note), most used first. */
 /** Every voucher type the stored Day Books use (the tool never makes a new one), most used first. */

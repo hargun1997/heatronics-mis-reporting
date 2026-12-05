@@ -196,7 +196,7 @@ export interface TaxLedgers {
   byRate?: { igst?: Record<string, string>; cgst?: Record<string, string>; sgst?: Record<string, string> };
 }
 /** `known` = every ledger in the Tally masters (Tally health); `types` = every voucher type the Day Books use. Nothing outside them is made. */
-export interface Ctx { tax?: TaxLedgers; known?: Set<string>; types?: string[] }
+export interface Ctx { tax?: TaxLedgers; known?: Set<string>; types?: string[]; /** Ledgers with bill-wise details on (Tally masters). */ billWise?: Set<string> }
 
 const norm = (s: string) => s.toLowerCase().replace(/\ba\s*\/\s*c\b|\(a\/c\)|\bpvt\b\.?|\bprivate\b|\bltd\b\.?|\blimited\b|[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
 /** The Tally name for a ledger: exact, else the same name with case / punctuation / "A/c" / "Pvt Ltd" ignored, else null (to create). */
@@ -312,6 +312,8 @@ export interface Voucher {
   issues: string[];
   /** Ledgers this voucher needs that the Tally masters do not have. The tool never makes them: a person creates them in Tally. */
   toCreate: string[];
+  /** The party ledger keeps bill-wise details: the XML carries a New Ref / Agst Ref (else none, as Tally's own export). */
+  billWise?: boolean;
   narration: string;
 }
 
@@ -525,6 +527,7 @@ export function buildVoucher(b: Bill, opts: { duplicateOf?: string | null; ambig
     status,
     issues,
     toCreate,
+    billWise: !opts.ctx?.billWise || opts.ctx.billWise.has(lines.find((l) => l.kind === 'party')?.ledger ?? ''),
     narration: o.narration?.trim() || (credit
       ? `${b.supplier} credit note ${b.billNo} dated ${b.date}${b.againstBill ? ` against bill ${b.againstBill}` : ''}. Read from ${b.file}.`
       : `${b.supplier} bill ${b.billNo} dated ${b.date}. ${SETTLE_WORDS[head.settle]}. Read from ${b.file}.`),
