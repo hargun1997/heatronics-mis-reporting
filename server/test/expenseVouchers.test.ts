@@ -527,3 +527,19 @@ test('Meta bills: voucher dated the day before the bill (spend day); a bill of t
   assert.equal(buildVoucher(bill({ headId: 'google', date: '2026-11-01' }), { month: '2026-11' }).date, '2026-11-01');
   assert.equal(buildVoucher(bill({ headId: 'meta', supplierGstin: '06AABCF5150G1ZZ', date: '2026-11-05', credit: true, taxable: -10, igst: -1.8, total: -11.8 }), { month: '2026-11' }).date, '2026-11-05');
 });
+
+test('Flipkart: commission line finds "Flipkart -Commision Fees" (spelling), delivery charges get their own ledger (founder, 5 Dec 2026)', () => {
+  const known = new Set(['Flipkart -Commision Fees', 'Fixed Fees-Flipkart', 'Flipkart Ad Services Fee', 'Flipkart Seller Account', 'IGST Input - 18%', 'IGST Input - 5%', 'TDS Payable - 194C (Contractors)']);
+  const ctx = { known, types: ['Purchase-Expense', 'Debit Note'] } as never;
+  const fk = buildVoucher(bill({ headId: 'flipkart', supplier: 'Flipkart Internet Private Limited', supplierGstin: '29AACCF0683K1ZD', taxable: 17608.71, igst: 3169.57, total: 20778.28,
+    items: [{ description: 'Commission Fee', amount: 2324.89 }, { description: 'Fixed Fee', amount: 1476 }, { description: 'Ad Services Fee', amount: 13807.82 }] }), { ctx });
+  const dr = Object.fromEntries(fk.lines.filter((l) => l.kind === 'expense').map((l) => [l.ledger, l.amount]));
+  assert.deepEqual(dr, { 'Flipkart -Commision Fees': 2324.89, 'Fixed Fees-Flipkart': 1476, 'Flipkart Ad Services Fee': 13807.82 });
+  assert.ok(!fk.issues.some((i) => /No past ledger fits/.test(i)));
+  assert.equal(fk.lines.find((l) => l.kind === 'tds')?.amount, 276.15);
+  // Flipkart India delivery charges (one line, 5 % GST): own ledger, which Tally does not have yet → listed to create.
+  const nv = buildVoucher(bill({ headId: 'flipkart', supplier: 'Flipkart India Private Limited', supplierGstin: '29AABCF8078M1ZX', taxable: 2420, igst: 121, total: 2541,
+    items: [{ description: 'Delivery Charges', amount: 2420 }] }), { ctx });
+  assert.equal(nv.lines.find((l) => l.kind === 'expense')?.ledger, 'Flipkart Delivery Charges');
+  assert.ok(nv.toCreate.includes('Flipkart Delivery Charges'));
+});

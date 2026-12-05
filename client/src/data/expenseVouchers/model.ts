@@ -50,6 +50,8 @@ export interface Head {
   tdsOnAds?: boolean;
   /** Other expense ledgers of this head a fee line may go to, though the party's past bills never used them (BiteSpeed plan lines). */
   extraLedgers?: string[];
+  /** Fee lines that always go to one ledger, checked before the word match (Flipkart "Delivery Charges" → its own ledger). */
+  itemLedgers?: { match: RegExp; ledger: string }[];
   confirmed: boolean;
 }
 
@@ -63,7 +65,8 @@ export const TDS_194J_PROF = 'TDS Payable - 194J (Professional)';
 
 export const HEADS: Head[] = [
   { id: 'amazon', tdsRecover: 'TDS (Amazon)', label: 'Amazon', files: 'Fee and Ads invoices', partyLedger: 'Amazon Expenses (Creditors)', expenseLedger: 'Amazon Fees (Generic)', settle: 'collection', tds: { section: '194C', rate: 0.02 }, confirmed: true },
-  { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller Account', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, tdsOnAds: true, confirmed: true },
+  { id: 'flipkart', label: 'Flipkart', files: 'Commission and Ads invoices', partyLedger: 'Flipkart Seller Account', expenseLedger: 'Flipkart -Commision Fees', settle: 'collection', tds: { section: '194C', rate: 0.02 }, tdsOnAds: true, confirmed: true,
+    itemLedgers: [{ match: /deliver|shipping|logistic|courier/i, ledger: 'Flipkart Delivery Charges' }] },
   { id: 'blinkit', label: 'Blinkit', files: 'Ads and service tax invoices (PDF). Payout Excel files are not bills', partyLedger: 'Blink Commerce Private Limited', expenseLedger: 'Blinkit Advertising', settle: 'creditor', confirmed: true },
   { id: 'meta', label: 'Meta ads', files: 'Monthly ad invoices', partyLedger: 'Facebook India Online Services Private Limited', expenseLedger: 'Meta Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, oneLedger: true, billDayBefore: true, confirmed: true },
   { id: 'google', label: 'Google ads', files: 'Monthly ad invoices', partyLedger: 'Google India Pvt Ltd', expenseLedger: 'Google Ads (Direct)', settle: 'wallet', tds: { section: '194C', rate: 0.02 }, oneLedger: true, confirmed: true },
@@ -393,14 +396,25 @@ export function ledgersToCreate(vs: Voucher[]): { ledger: string; kind: Line['ki
 const STOPW = new Set(['fee', 'fees', 'charge', 'charges', 'amazon', 'shiprocket', 'flipkart', 'service', 'services', 'the', 'and', 'for', 'with', 'india', 'pvt', 'ltd', 'fba']);
 // "Ad", "Ads", "Advertising" and "Marketing" are one idea ("Flipkart Ad Services Fee" had no word left after the stop words).
 const wordsOf = (s: string) => new Set((s.toLowerCase().replace(/charge\s*back/g, 'chargeback').replace(/\b(ads?|advert\w*|marketing)\b/g, 'advert')
-  .match(/[a-z]{3,}/g) ?? []).filter((w) => !STOPW.has(w)));
+  .match(/[a-z]{3,}/g) ?? []).filter((w) => !STOPW.has(w)).map((w) => w.replace(/(.)\1+/g, '$1')));
 /** Two words are the same when equal, or when they share their first 7 letters (Tally's "Processig" = "Processing"). */
 const sameWord = (a: string, b: string) => a === b || (a.length >= 7 && b.length >= 7 && a.slice(0, 7) === b.slice(0, 7));
 /** Fee lines → expense ledgers (summed per ledger). No usable lines = one line on the main ledger. */
 export function splitItems(b: Bill, main: string, known?: Set<string>): { ledger: string; amount: number; unmatched: string[] }[] {
   const items = (b.items ?? []).filter((i) => i.amount > 0);
   const sum = r2(items.reduce((a, i) => a + i.amount, 0));
-  if (items.length < 2 || Math.abs(sum - b.taxable) > 1) return [{ ledger: main, amount: b.taxable, unmatched: [] }];
+  const rules = headById(b.headId).itemLedgers ?? [];
+  const ruleFor = (d: string) => rules.find((r) => r.match.test(d))?.ledger;
+  if (!items.length || Math.abs(sum - b.taxable) > 1) return [{ ledger: main, amount: b.taxable, unmatched: [] }];
+  // One fee line: its own ledger only by a head rule or a clear word match (Flipkart India "Delivery Charges"), else the main ledger.
+  if (items.length === 1) {
+    const one = items[0].description;
+    const learned1 = (b.learned?.expenseLedgers ?? []).map((x) => x.ledger);
+    const pool1 = learned1.length ? learned1 : [...(known ?? [])].filter((n) => new RegExp(b.headId, 'i').test(n));
+    const w1 = [...wordsOf(one)].filter((x) => x !== b.headId);
+    const hit = ruleFor(one) ?? pool1.find((l) => { const lw = [...wordsOf(l)]; return w1.length > 0 && w1.every((x) => lw.some((y) => sameWord(x, y))); });
+    return [{ ledger: hit ?? main, amount: b.taxable, unmatched: [] }];
+  }
   // The party's ledgers (this kind of bill first, then its other ledgers, then the other ledgers of the same groups), else the known
   // ledgers named for the head.
   const learned = (b.learned?.expenseLedgers ?? []).map((x) => x.ledger);
@@ -410,7 +424,7 @@ export function splitItems(b: Bill, main: string, known?: Set<string>): { ledger
   const out = new Map<string, { ledger: string; amount: number; unmatched: string[] }>();
   for (const it of items) {
     const w = [...wordsOf(it.description)];
-    const exact = pool.find((l) => l.toLowerCase().trim() === it.description.toLowerCase().trim());
+    const exact = ruleFor(it.description) ?? pool.find((l) => l.toLowerCase().trim() === it.description.toLowerCase().trim());
     let best = exact ?? '', score = exact ? 99 : 0;
     for (const l of exact ? [] : pool) {
       const lw = [...wordsOf(l)];
