@@ -1,4 +1,5 @@
-# TDS invoice sync. Every hour from 06:37 to 22:37 IST the MIS is asked to read the Tally Day Books and move the supplier
+# TDS invoice sync. Every 15 min from 06:37 to 22:52 IST (was hourly: a full-year re-read of ~240 Day Book days took 6–12 hourly
+# runs, so the page was never current; 5 Dec 2026) the MIS is asked to read the Tally Day Books and move the supplier
 # invoice memory forward (server/src/services/tdsSync.ts). Tally answers only while TallyPrime is open on the host, so the
 # app (syncDue) retries every 50 min until it answers: the daily sync, and from the 5th the full re-read of last month
 # (month-end sync); the next good sync also reads the months missed while Tally was closed. Extra runs are harmless.
@@ -7,7 +8,7 @@ name: TDS invoice sync
 
 on:
   schedule:
-    - cron: '7 1-17 * * *'   # UTC = 06:37–22:37 IST every day, hourly
+    - cron: '7,22,37,52 1-17 * * *'   # UTC = 06:37–22:52 IST every day, every 15 min (syncDue decides; extra calls answer not_due)
   workflow_dispatch:
 
 jobs:

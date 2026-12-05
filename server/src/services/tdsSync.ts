@@ -16,6 +16,7 @@
 import { getEffectiveCredentials } from '../connectors/credentialStore.js';
 import { pullBooks, readBooks, readBooksState, readMasters } from '../connectors/tally/bookStore.js';
 import { readJson, writeJson } from '../ingest/objectStore.js';
+import { tallyReachedAt } from '../connectors/tally/freshness.js';
 import {
   EMPTY_SYNC, addMonth, invoiceRows, istDay, memoryStale, memorySummary, mergeMemory, syncDue, passMonths, fyMonths,
   type InvoiceMemory, type TdsSyncState,
@@ -93,8 +94,8 @@ export async function passLeft(s: TdsSyncState): Promise<string[]> {
 
 /** The scheduled call: runs only when due (syncDue). */
 export async function scheduledSync(): Promise<{ status: 'not_due' | 'started' | 'done' | 'failed'; why: string; state?: TdsSyncState; promise?: Promise<TdsSyncState> }> {
-  const s = await readSyncState();
-  const due = syncDue(Date.now(), s);
+  const [s, reachedAt] = await Promise.all([readSyncState(), tallyReachedAt()]);
+  const due = syncDue(Date.now(), s, reachedAt);
   if (!due.due) return { status: 'not_due', why: due.why };
   return { status: 'started', why: due.why, promise: runTdsSync('schedule') };
 }

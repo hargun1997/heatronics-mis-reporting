@@ -1,5 +1,5 @@
 // GST refund (/accounts/gst-refund, founder 23 Nov 2026): the month's inverted duty refund (Rule 89(5) from 1 Nov 2026: goods +
-// input services) from the stored Tally Day Books, which the hourly TDS sync re-reads for the whole year, so the claim is live.
+// input services) from the stored Tally Day Books, which the hourly TDS sync re-reads for the whole year (every 15 min), so the claim is live.
 // Tabs: Claim (the formula and what blocks filing) · Check (the scanner: each problem with its fix; class choices are saved as
 // rules; AI second opinion) · Inward · Outward. Download = Statement 1A in the GST portal utility's column order + working.
 // Data: data/gstRefund/gstRefund.ts · server: routes/gstRefund.ts, services/gstRefund.ts.
@@ -291,7 +291,7 @@ export function GstRefundPage() {
         title="GST refund"
         description="The refund of GST stuck on inputs and services, for 1 month, from Tally."
         status={<span className="inline-flex items-center gap-2">{status}<FreshnessPill label="Tally" asOf={api?.reachedAt}
-          notes={api ? [api.booksAsOf ? `Day Book of ${monthWords(month)} copied ${dayLabel(api.booksAsOf)}.` : 'No Day Book for this month yet.', 'The TDS sync reads the whole year from Tally every hour.'] : []} /></span>}
+          notes={api ? [api.booksAsOf ? `Day Book of ${monthWords(month)} copied ${dayLabel(api.booksAsOf)}.` : 'No Day Book for this month yet.', 'The Tally sync reads the whole year every 15 minutes, newest months first.'] : []} /></span>}
         help={<ul className="space-y-1"><li className="!list-disc">Goods and input services count from 1 Nov 2026. Capital goods count from 1 Apr 2027.</li><li className="!list-disc">A bill counts only when it is in GSTR-2B.</li><li className="!list-disc">Other state GSTINs (Amazon warehouses) are left out.</li></ul>}
         tabs={tabs} tab={view} onTab={(id) => setView(id as View)}
         actions={<>

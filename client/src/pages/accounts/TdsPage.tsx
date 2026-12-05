@@ -2,10 +2,10 @@
 // Book (READ ONLY); deductees, flags, the quarter's 26Q / 24Q working, an Excel download and how to pay and file.
 // Layout (simplification pass 2): 4 numbers, then ONE view picked by the header tabs (Pay · Check · Parties · Quarter).
 // "How to pay and file" opens in a modal. Engine: data/tds/tds.ts · export: data/tds/tdsFormats.ts · data: GET /api/tds.
-// Invoices tab (22 Nov 2026): every supplier bill of the month from Tally, kept across syncs (data/tds/invoices.ts);
+// TDS bills tab (22 Nov 2026; TDS bills only since 5 Dec 2026): the month's TDS bills from Tally, kept across syncs (data/tds/invoices.ts);
+// GST refund has its own menu item (founder, 5 Dec 2026: only TDS on this page).
 // "Sync with Tally" reads the Day Book now; the Excel download works for any month with books.
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Download as ArrowDownTrayIcon } from 'lucide-react';
 import { HeaderMore, PageBody, PageHeader } from '../../components/ui/PageHeader';
 import { KpiTile } from '../../components/ui/KpiTile';
@@ -15,7 +15,7 @@ import { addMonths, dateLabel, monthLabel } from '../../data/tds/tds';
 import { downloadHistory, downloadTds, inr, lastMonth, useTds } from '../../data/tds/useTds';
 import { DeducteeList, FlagList, HowTo, NoDayBook, PayTable } from './tdsParts';
 import { InvoicesView } from './tdsInvoices';
-import { loadHistory, useHistory, useInvoices, type InvoicesApi } from '../../data/tds/invoices';
+import { loadHistory, tdsBills, useHistory, useInvoices, type InvoicesApi } from '../../data/tds/invoices';
 import { HistoryView } from './tdsHistory';
 import { ClaimsView } from './tdsClaims';
 import { FreshnessPill } from '../../components/ui/FreshnessPill';
@@ -31,13 +31,23 @@ const istStamp = (iso: string) => {
   return `${dateLabel(d.toISOString().slice(0, 10))}, ${d.toISOString().slice(11, 16)}`;
 };
 
+/** Tally answers the MIS, but the last TDS sync stopped with an error: say what, and that it goes on by itself. */
+function SyncErrorLine({ api }: { api: InvoicesApi }) {
+  return (
+    <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+      <span className="font-semibold">The last sync stopped: {api.sync.lastError}</span>{' '}
+      Tally is open. The next part runs in 15 minutes{api.passLeft?.length ? `. Full-year re-read: ${api.passLeft.length} month(s) left.` : '.'}
+    </div>
+  );
+}
+
 /** Tally answers only while TallyPrime is open: say so, show the date of the data, and that it retries by itself. */
 function OfflineLine({ api }: { api: InvoicesApi }) {
   const asOf = api.booksAsOf ?? api.reachedAt;
   return (
     <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
       <span className="font-semibold">Tally offline, showing last synced data as of {asOf ? istStamp(asOf) : 'no date'}.</span>{' '}
-      It tries again every hour until Tally is open{api.waiting.length ? `. Waiting: ${api.waiting.map((w) => w.replace(/\d{4}-\d{2}/, (m) => monthLabel(m))).join(', ')}.` : '.'}
+      It tries again every 15 minutes until Tally is open{api.waiting.length ? `. Waiting: ${api.waiting.map((w) => w.replace(/\d{4}-\d{2}/, (m) => monthLabel(m))).join(', ')}.` : '.'}
     </div>
   );
 }
@@ -61,7 +71,7 @@ export function TdsPage() {
       { id: 'who', label: 'Parties', count: r!.deductees.length },
       ...(q ? [{ id: 'quarter', label: `Quarter ${q.label}` }] : []),
     ] : []),
-    { id: 'invoices', label: 'Invoices', count: inv.api?.summary.bills },
+    { id: 'invoices', label: 'TDS bills', count: inv.api ? tdsBills(inv.api.rows).filter((x) => x.status === 'active').length : undefined },
     { id: 'history', label: 'History' },
     { id: 'claims', label: 'Claim back' },
   ];
@@ -93,11 +103,12 @@ export function TdsPage() {
           {ok && (r!.overdue
             ? <StatusPill toneName="critical" size="sm">Late</StatusPill>
             : <StatusPill toneName="neutral" size="sm">Due {dateLabel(r!.dueDate)}</StatusPill>)}
-          <FreshnessPill label="Tally" asOf={inv.api?.reachedAt}
+          <FreshnessPill label="Bills" asOf={inv.api?.booksAsOf ?? undefined}
             notes={inv.api ? [
               inv.api.syncedAt ? `Bills of this month synced ${new Date(inv.api.syncedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}.` : 'This month is not synced yet.',
+              inv.api.reachedAt ? `Tally last answered ${new Date(inv.api.reachedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}.` : 'Tally has not answered yet.',
               inv.api.sync.lastError ? `Last sync: ${inv.api.sync.lastError}` : 'Last sync worked.',
-              'Syncs by itself every hour. Each sync reads the whole financial year again from 1 April.',
+              'Syncs by itself every 15 minutes: this month and last month first, then the rest of the year from 1 April.',
             ] : []} />
         </span>}
         help={ok && r!.notes.length ? <ul className="space-y-1">{r!.notes.map((n) => <li key={n} className="!list-disc">{n}</li>)}</ul> : undefined}
@@ -111,7 +122,6 @@ export function TdsPage() {
           <Button variant="primary" busy={inv.syncing} busyLabel="Syncing" onClick={() => void sync()}>Sync with Tally</Button>
           <HeaderMore>
             <button type="button" className={BTN} onClick={() => setHowOpen(true)}>How to pay</button>
-            <Link to="/accounts/gst-refund" className={BTN}>GST refund</Link>
             <button type="button" className={BTN} disabled={loading || inv.loading} onClick={() => void download()}>
               <ArrowDownTrayIcon className="h-4 w-4" aria-hidden />Download TDS report
             </button>
@@ -119,7 +129,7 @@ export function TdsPage() {
         </>}
       />
       <PageBody>
-        {inv.api?.offline && <OfflineLine api={inv.api} />}
+        {inv.api?.offline ? <OfflineLine api={inv.api} /> : inv.api?.sync.lastError && !inv.api.running ? <SyncErrorLine api={inv.api} /> : null}
         {error && <ErrorBox>{error}</ErrorBox>}
         {loading && !r && <Loading label="Reading the Tally Day Book" />}
         {shown === 'invoices' && (

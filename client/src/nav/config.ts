@@ -81,6 +81,7 @@ export const NAV: NavSection[] = [
       { id: 'booking', label: 'Book voucher', href: '/booking-assistant', icon: 'booking', also: ['/tools/invoice-booking', '/tools/expense-booking'], hint: 'Invoices, monthly bills, bank and salary to Tally', words: 'invoice ledger voucher tally expense booking assistant suggester' },
       { id: 'payments', label: 'Bulk payments', href: '/tools/bulk-payments', icon: 'payments', hint: 'Payee list and payment file for ICICI', words: 'icici cib bizpay360 bank transfer neft rtgs imps vendor payout beneficiary bene payee upload file' },
       { id: 'tds', label: 'TDS', href: '/accounts/tds', icon: 'tds', hint: 'TDS to pay this month, deductees, quarter return', words: 'tds planning challan 281 26q 24q tax deducted at source deposit section 194c 194j 194h 194i 194q traces form 16a' },
+      { id: 'gstrefund', label: 'GST refund', href: '/accounts/gst-refund', icon: 'refund', hint: 'Inverted duty refund and Statement 1A', words: 'gst refund rfd-01 rfd01 statement 1a inverted duty itc input services rule 89 gstr-2b 2b' },
       { id: 'cash', label: 'Cash runway', href: '/accounts/cash-runway', icon: 'cash', hint: 'Net cash for the next 13 weeks', words: 'cash runway overdraft od burn bank liquidity weeks' },
       { id: 'tally', label: 'Tally health', href: '/tally', icon: 'tally', hint: 'Chart of accounts, ledgers, vouchers', words: 'tally ledgers vouchers day book gst gstin chart groups ask hanging' },
       { id: 'handbook', label: 'Handbook', href: '/handbook', icon: 'book', also: ['/guide'], hint: 'SOPs, ledgers, how to book', words: 'accounts handbook sop guide policy ledgers' },
@@ -111,7 +112,6 @@ export const NAV: NavSection[] = [
     href: HOME,
     pages: [
       { id: 'send', label: 'Send report', href: '/reporting/mis/send', icon: 'send', hint: 'Email the monthly MIS (opens from Live MIS)', words: 'email investors board' },
-      { id: 'gstrefund', label: 'GST refund', href: '/accounts/gst-refund', icon: 'refund', hint: 'Inverted duty refund and Statement 1A (opens from TDS)', words: 'gst refund rfd-01 rfd01 statement 1a inverted duty itc input services rule 89 gstr-2b 2b' },
       { id: 'expvouchers', label: 'Expense vouchers', href: '/accounts/expense-vouchers', icon: 'booking', hint: 'Month expense bills to Tally XML (opens from Book voucher)', words: 'expense voucher bulk upload pdf amazon flipkart blinkit meta facebook google snapmint easebuzz shiprocket porter shopflo tally xml import rcm igst cgst sgst purchase services jv' },
       { id: 'bankvouchers', label: 'Bank vouchers', href: '/accounts/bank-vouchers', icon: 'booking', hint: 'Bank statement to Tally XML (opens from Expense vouchers)', words: 'bank statement reconciliation brs payment receipt contra hdfc icici central tally xml import' },
       { id: 'salaryvouchers', label: 'Salary vouchers', href: '/accounts/salary-vouchers', icon: 'booking', hint: 'Salary sheet to Tally XML (opens from Book voucher)', words: 'salary payroll wages pf esi tds 192 advance staff journal tally xml import' },
