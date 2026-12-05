@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  balanced, buildVoucher, buildVouchers, detectTax, headById, HOME_GSTIN, ledgerMoves, sampleBills, splitItems, type Bill,
+  balanced, buildVoucher, buildVouchers, detectTax, headById, HOME_GSTIN, ledgerMoves, sampleBills, splitItems, headForParty, checkSteps, type Bill,
 } from '../../client/src/data/expenseVouchers/model.ts';
 import { checkGuide, exportable, tallyXml } from '../../client/src/data/expenseVouchers/exports.ts';
 
@@ -385,4 +385,15 @@ test('BiteSpeed head = the books: Actartly party, Communication Charges, 194J 2 
   const rows = splitItems(bill({ headId: 'bitespeed', taxable: 7000, learned,
     items: [{ description: 'WhatsApp conversation credits', amount: 5000 }, { description: 'Growth plan subscription', amount: 2000 }] }), 'Bitespeed Communication Charges');
   assert.deepEqual(Object.fromEntries(rows.map((r) => [r.ledger, r.amount])), { 'Bitespeed Communication Charges': 5000, 'Bitespeed Subscription': 2000 });
+});
+
+test('Parity: a bill under "Other bills" whose books party is a head party books as that head (Snapmint TDS from One invoice)', () => {
+  const learned = { partyLedger: 'Snapmint Collection', partyHow: 'gstin', pastVouchers: 6, expenseLedgers: [{ ledger: 'BNPL Processing Fee - Snapmint', count: 6 }] } as never;
+  const v = buildVoucher(bill({ headId: 'other', supplier: 'Snapmint Credit Advisory Private Limited', taxable: 1619.78, igst: 291.56, total: 1911.34, learned }));
+  assert.deepEqual(v.tds ? { section: v.tds.section, amount: v.tds.amount } : null, { section: '194H', amount: 32.39 });
+  assert.equal(headForParty('Blink Commerce Private Limited (Delhi)'), 'blinkit');
+  assert.equal(headForParty('Some Other Vendor'), null);
+  const steps = checkSteps([v], 'these invoices');
+  assert.match(steps[2], /1 voucher imported/);
+  assert.doesNotMatch(steps.join(' '), /Purchase-Services/);
 });
