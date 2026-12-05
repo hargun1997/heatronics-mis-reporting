@@ -969,6 +969,12 @@ file store for good, so every connector read "Not connected" (Send to Tally disa
 like a failed probe (`STORE_RETRY_MS`, only with `K_SERVICE`); `POST /api/connectors/refresh-store` re-probes at once. The Send button reads its
 status again on window focus.
 
+**Credentials read again, last good Tally connection (5 Dec 2026, founder: "the sync if i click gives up"):** on Cloud Run some instances
+read the Tally card as empty (TDS sync and day check "Add the host on Setup") while the P&L poll on another instance reached Tally.
+`credentialStore.getEffectiveCredentials`: an empty or failed stored read on Cloud Run re-probes the store once (`refreshStore`, at most once a
+minute per connector) and reads again; the plain connection fields in `LAST_GOOD_FIELDS` (Tally host / port / company, no secrets) are kept in
+the ingest store `connectors/last-good-<id>` after every good read and used when an instance reads none; removing the card clears that copy.
+
 **Meta credit memos (5 Dec 2026, founder: "ambiguous on every debit note"):** a Meta credit memo PDF = page 1 the memo ("Refunded X INR",
 Subtotal, IGST, original invoice ID / date), then the ORIGINAL tax invoice reprinted under the same memo ID with the original's total: the
 reader mixed them (two totals for one number = ambiguous). `services/expenseVouchers.ts metaCreditMemo` reads page 1 from the text layer by

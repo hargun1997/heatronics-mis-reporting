@@ -253,7 +253,12 @@ export async function saveCredentials(id: string, creds: Credentials): Promise<v
 }
 
 export async function removeCredentials(id: string): Promise<void> {
-  return (await resolveStore()).backend.remove(id);
+  await (await resolveStore()).backend.remove(id);
+  // A card cleared on purpose also drops its last good copy (else the connector would keep running on it).
+  if (LAST_GOOD_FIELDS[id] && process.env.K_SERVICE) {
+    const { writeJson } = await import('../ingest/objectStore.js');
+    await writeJson(lastGoodKey(id), null).catch(() => undefined);
+  }
 }
 
 /**
@@ -284,12 +289,53 @@ export async function getEffectiveCredentials(
 ): Promise<Credentials> {
   const [shared, storedRaw] = await Promise.all([
     sharedCredentials(id),
-    getCredentials(id).catch(() => null),
+    storedWithRetry(id),
   ]);
   const stored: Credentials = {};
   // Shared-only connectors (Shiprocket) never use a copy saved on the Connectors page.
   if (!SHARED_ONLY.has(id)) for (const [k, v] of Object.entries(storedRaw ?? {})) if ((v ?? '').trim()) stored[k] = v;
-  return { ...stored, ...shared, ...envCredentials(id, fieldKeys) };
+  const out = { ...stored, ...shared, ...envCredentials(id, fieldKeys) };
+  return withLastGood(id, out);
+}
+
+// ---- Not "Not connected" by mistake (founder, 5 Dec 2026: "the sync if i click gives up") -----------------------------
+// On Cloud Run some instances read the Tally card as empty while others reached Tally (the P&L poll answered at 16:13
+// IST, the TDS sync and the day check on another instance said "Add the host on Setup"). Two guards:
+// 1. A missing or failed read on Cloud Run re-probes the store once (at most once a minute per connector) and reads again.
+// 2. The plain connection fields of a connector (Tally host / port / company: no password) are kept in the ingest store
+//    after every good read and used when this instance's read comes back empty. Secrets are never copied there.
+const RETRY_GAP_MS = 60_000;
+const lastRetry = new Map<string, number>();
+async function storedWithRetry(id: string): Promise<Credentials | null> {
+  const first = await getCredentials(id).catch(() => null);
+  if (!process.env.K_SERVICE || (first && Object.values(first).some((v) => (v ?? '').trim()))) return first;
+  const now = Date.now();
+  if (now - (lastRetry.get(id) ?? 0) < RETRY_GAP_MS) return first;
+  lastRetry.set(id, now);
+  refreshStore();
+  return getCredentials(id).catch(() => first);
+}
+
+/** Connection fields that are not secret and may be kept as a last good copy (connector id → fields). */
+export const LAST_GOOD_FIELDS: Record<string, string[]> = { tally: ['host', 'port', 'company'] };
+const lastGoodKey = (id: string) => `connectors/last-good-${id}`;
+async function withLastGood(id: string, creds: Credentials): Promise<Credentials> {
+  const fields = LAST_GOOD_FIELDS[id];
+  if (!fields || !process.env.K_SERVICE) return creds;
+  try {
+    const { readJson, writeJson } = await import('../ingest/objectStore.js');
+    const have = (k: string) => !!String(creds[k] ?? '').trim();
+    if (have('host')) {
+      const keep = Object.fromEntries(fields.filter(have).map((k) => [k, String(creds[k])]));
+      const old = await readJson<Credentials | null>(lastGoodKey(id), null);
+      if (JSON.stringify(old) !== JSON.stringify(keep)) await writeJson(lastGoodKey(id), keep);
+      return creds;
+    }
+    const keep = await readJson<Credentials | null>(lastGoodKey(id), null);
+    return keep ? { ...keep, ...Object.fromEntries(Object.entries(creds).filter(([, v]) => String(v ?? '').trim())) } : creds;
+  } catch {
+    return creds;
+  }
 }
 
 /** True when this connector is running on the shared Heatronics secrets. */
