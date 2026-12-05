@@ -924,6 +924,11 @@ Fees-Flipkart / Flipkart -Commision Fees / Flipkart Ad Services Fee; TDS 194C 2 
 (<State>)" (found by GSTIN), NO TDS; Shopflo = 194J 2 % with paise (₹184.94). Fee-line words: "Ad",
 "Ads", "Advertising", "Marketing" = one word (`wordsOf`), and an item named exactly like a ledger takes it. All 3 rebuilt: Flipkart same,
 Blinkit same lines (the books' bill reference also clears a UP credit note), Shopflo differs only by the TDS paise.
+**BiteSpeed, IVR, parity (5 Dec 2026):** head `bitespeed` = the books Apr–Nov 2026 (party "Actartly Technology Pvt. Ltd. (Bite Speed)",
+Dr Bitespeed Communication Charges, IGST, 194J 2 %; plan lines → "Bitespeed Subscription" via `Head.extraLedgers`); head `ivr` (invoice
+from Krishna, CX) `confirmed: false`: no IVR voucher in the books, party guessed "Cityline Telecommunications Private Limited" (UP creditor,
+0 vouchers), ledger "IVR Charges" to create, TDS to confirm. The 3rd expense task checklist (`closeCalendar.ts`, `CALENDAR_VERSION` 7) and
+the Accounts Handbook (c27 table, each vendor's TDS line, the TDS rule callout) say the same TDS rule as `HEADS`: keep them in step when a head changes.
 
 ## Send to Tally (founder, 5 Dec 2026: "build this but keep it deactivated, I will activate it later")
 The ONLY path in the MIS that writes to Tally: `server/src/connectors/tally/send.ts` (own sender `postVoucher`; every other request still

@@ -22,7 +22,7 @@ const h = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Reque
   });
 };
 
-export const HEAD_IDS = ['amazon', 'flipkart', 'blinkit', 'meta', 'google', 'snapmint', 'easebuzz', 'shiprocket', 'delhivery', 'porter', 'shopflo', 'other'];
+export const HEAD_IDS = ['amazon', 'flipkart', 'blinkit', 'meta', 'google', 'snapmint', 'easebuzz', 'shiprocket', 'delhivery', 'porter', 'shopflo', 'bitespeed', 'ivr', 'other'];
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const SAFE = /^[a-z0-9-]{4,80}$/;
 const IMAGE = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
