@@ -72,6 +72,11 @@ export function voucherXml(v: Voucher): string {
   // Tally's invoice view takes the FIRST ledger line as the party (the books' exports all start with it): the party line goes first, the
   // others keep their order. With the party last, Tally put the expense ledger in the party slot and recalculated the GST (5 Dec 2026).
   const ordered = [...v.lines.filter((l) => l.kind === 'party'), ...v.lines.filter((l) => l.kind !== 'party')];
+  // The lines the TDS is on: every expense line, or the ad lines only (Flipkart).
+  const nature = v.tds && v.lines.some((l) => l.key === 'tds') ? natureOf(v.tds) : undefined;
+  const expLines = v.lines.filter((l) => l.kind === 'expense');
+  const adLines = expLines.filter((l) => /\bads?\b|advert|marketing/i.test(l.ledger));
+  const tdsBaseLines = new Set(v.tds?.base !== undefined && Math.abs(v.tds.base - v.bill.taxable) > 0.01 && adLines.length ? adLines : expLines);
   const rows = ordered.map((l) => {
     const dr = l.side === 'Dr';
     // A credit note settles the bill it reverses (Agst Ref) when the reader found it; else it is its own New Ref.
@@ -86,8 +91,13 @@ export function voucherXml(v: Voucher): string {
     // Invoice view: the party sits on one side and every other line on the other, a line of the party's side shown as a minus (the TDS
     // line of a bill = ISDEEMEDPOSITIVE Yes with a plus amount, as every exported bill shows). The amount sign keeps Dr / Cr.
     const deemed = l.kind === 'party' ? dr : !partyDr;
+    // Expense line of a TDS bill: its nature of payment, as the Delhivery export carries it (TDSEXPENSEALLOCATIONS). Without it Tally
+    // asks "TDS Nature of Payment Details" on the expense line when the voucher is opened (Snapmint 52592, first live send, 5 Dec 2026).
+    const tdsExp = l.kind === 'expense' && tdsBaseLines.has(l) && nature
+      ? `<TDSEXPENSEALLOCATIONS.LIST><NATUREOFPAYMENT>${esc(nature)}</NATUREOFPAYMENT><TDSASSESSABLEVALUE>${amt(dr ? -l.amount : l.amount)}</TDSASSESSABLEVALUE></TDSEXPENSEALLOCATIONS.LIST>`
+      : '';
     return `<LEDGERENTRIES.LIST><LEDGERNAME>${esc(l.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${deemed ? 'Yes' : 'No'}</ISDEEMEDPOSITIVE>`
-      + `<ISPARTYLEDGER>${l.kind === 'party' ? 'Yes' : 'No'}</ISPARTYLEDGER><AMOUNT>${amt(dr ? -l.amount : l.amount)}</AMOUNT>${bill}${l.key === 'tds' ? tdsLinkXml(v, party?.ledger ?? '') : ''}</LEDGERENTRIES.LIST>`;
+      + `<ISPARTYLEDGER>${l.kind === 'party' ? 'Yes' : 'No'}</ISPARTYLEDGER><AMOUNT>${amt(dr ? -l.amount : l.amount)}</AMOUNT>${bill}${tdsExp}${l.key === 'tds' ? tdsLinkXml(v, party?.ledger ?? '') : ''}</LEDGERENTRIES.LIST>`;
   }).join('');
   // Same layout as Tally's own export of a booked expense bill (Up series Amazon bill, 5 Dec 2026): Invoice Voucher View,
   // LEDGERENTRIES.LIST, party state + place of supply (= our registration's state), our registration and GSTIN. Voucher number = the
