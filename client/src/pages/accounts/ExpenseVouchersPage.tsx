@@ -364,6 +364,7 @@ export function ExpenseVouchersPage() {
   const [accepted, setAccepted] = useState<Set<string>>(new Set());
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState<Filter>('todo');
+  const [toRemove, setToRemove] = useState<Set<string>>(new Set());
   const [unpicked, setUnpicked] = useState<Set<string>>(new Set());
   const [view, setView] = useState<'bills' | 'parties'>('bills');
   const [party, setParty] = useState<string | null>(null);
@@ -529,6 +530,22 @@ export function ExpenseVouchersPage() {
     setSkipped((cur) => { const n = new Set(cur); n.delete(id); return n; });
     setOpenId(null);
     toast('Voucher removed.');
+  };
+  /** Remove many Not booked vouchers in one go (founder, 5 Dec 2026). Same double lock: a confirm, then the count typed. */
+  const removeMany = async (ids: string[]) => {
+    const list = bills.filter((b) => ids.includes(b.id) && !b.exportedIn);
+    if (!list.length) return;
+    const total = list.reduce((a, b) => a + (b.credit ? -b.total : b.total), 0);
+    if (!(await confirmDialog({ title: `Remove ${plural(list.length, 'voucher')}?`, body: `Total ₹${inrExact(total)}. They leave this page and the next XML. The original files stay stored. Tally does not change.`, confirm: 'Next', danger: true }))) return;
+    const typed = await askText({ title: 'Type to confirm', label: `Type ${list.length} to remove ${plural(list.length, 'voucher')}`, confirm: 'Remove vouchers' });
+    if (typed == null) return;
+    if (typed.trim() !== String(list.length)) { toast('The number does not match. Nothing was removed.'); return; }
+    const gone = new Set(list.map((b) => b.id));
+    setBills((cur) => cur.filter((x) => !gone.has(x.id)));
+    setAccepted((cur) => new Set([...cur].filter((id) => !gone.has(id))));
+    setSkipped((cur) => new Set([...cur].filter((id) => !gone.has(id))));
+    setToRemove(new Set());
+    toast(`${plural(list.length, 'voucher')} removed.`);
   };
   /** Read a file again from the stored original (no new upload). Refused when one of its bills is already in an XML or in Tally. */
   const readAgain = async (f: UpFile) => {
@@ -768,7 +785,7 @@ export function ExpenseVouchersPage() {
               {step === 'check' && (
                 <Panel className="mt-4" title="Vouchers" count={shown.length} flush
                   action={<span className="flex flex-wrap items-center gap-2">
-                    <SegmentedControl size="sm" aria-label="Show" value={filter} onChange={(f) => { setFilter(f); setCardLimit(12); }} options={[
+                    <SegmentedControl size="sm" aria-label="Show" value={filter} onChange={(f) => { setFilter(f); setCardLimit(12); setToRemove(new Set()); }} options={[
                       { id: 'todo', label: `To approve ${n.todo - n.ambiguous}` },
                       { id: 'ambiguous', label: `Ambiguous ${n.ambiguous}` },
                       { id: 'ready', label: `Approved ${n.ready}` },
@@ -805,8 +822,23 @@ export function ExpenseVouchersPage() {
                       {shown.length > cardLimit && <Button className="mt-3" size="sm" onClick={() => setCardLimit((x) => x + 12)}>Show {Math.min(12, shown.length - cardLimit)} more of {shown.length - cardLimit}</Button>}
                     </div>
                   ) : shown.length ? (
+                    <>
+                    {filter === 'skip' && (
+                      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2 text-sm">
+                        <span className="text-slate-700">{toRemove.size} of {shown.length} selected</span>
+                        <Button size="sm" variant="text" onClick={() => setToRemove(new Set(shown.map((v) => v.id)))}>Select all</Button>
+                        {toRemove.size > 0 && <Button size="sm" variant="text" onClick={() => setToRemove(new Set())}>Clear</Button>}
+                        <Button size="sm" icon={<X size={14} />} disabled={!toRemove.size} onClick={() => void removeMany([...toRemove])}>Remove selected</Button>
+                      </div>
+                    )}
                     <DataTable label="Vouchers" rows={shown} rowKey={(v) => v.id} onRow={(v) => setOpenId(v.id)} minWidth={860}
                       columns={[
+                        ...(filter === 'skip' ? [{ key: 'pick', label: 'Select', cell: (v: Voucher) => (
+                          <input type="checkbox" aria-label={`Select ${v.bill.billNo || v.bill.supplier}`} checked={toRemove.has(v.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => setToRemove((cur) => { const n = new Set(cur); if (e.target.checked) n.add(v.id); else n.delete(v.id); return n; })}
+                            className="h-4 w-4 accent-current" />
+                        ) }] : []),
                         { key: 'bill', label: 'Bill', main: true, cell: (v) => <span><span className="block font-medium text-slate-900">{v.bill.supplier}</span><span className="font-mono text-xs text-slate-600">{v.bill.billNo || 'No bill number'}</span></span> },
                         { key: 'date', label: 'Date', cell: (v) => <span><span className="block tabular-nums">{v.date ? dayLabel(v.date) : 'No date'}</span>{v.date && v.bill.date && v.date !== v.bill.date && <span className="text-xs text-slate-500">bill {dayLabel(v.bill.date)}</span>}</span> },
                         { key: 'type', label: 'Voucher type', quiet: true, wideOnly: true, cell: (v) => <span><span className="block">{v.voucherType}</span><span className="text-xs text-slate-500">{v.head.label}{v.bill.override ? ' · changed' : ''}</span></span> },
@@ -822,6 +854,7 @@ export function ExpenseVouchersPage() {
                         gst: inrExact(shown.reduce((a, v) => a + gstOf(v.bill), 0)),
                         tds: inrExact(shown.reduce((a, v) => a + (v.tds?.amount ?? 0), 0)),
                       }} />
+                    </>
                   ) : <div className="p-4"><Empty title={!bills.length ? 'No bills yet' : filter === 'todo' ? 'Nothing to approve' : 'No vouchers'} hint={!bills.length ? 'Go to step 1 and upload the bills.' : filter === 'todo' ? 'Every voucher is approved or set aside. Go to step 3.' : undefined} /></div>}
                 </Panel>
               )}
