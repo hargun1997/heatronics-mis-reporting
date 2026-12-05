@@ -28,6 +28,7 @@ import {
 import { BOOK_TABS, bookHref } from '../booking/bookTabs';
 import { SalaryPayPanel } from './SalaryPayPanel';
 import type { PayBatchRef } from '../../data/salaryVouchers/api';
+import { exportFileName } from '../../utils/exportName';
 
 type Step = 'upload' | 'approve' | 'download' | 'pay';
 const FIELD = 'min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm';
@@ -175,8 +176,9 @@ export function SalaryVouchersPage() {
     const xml = salaryXml(v, settings, month, label);
     const guide = salaryGuide(v, label, rowsById);
     const i = exportsDone.length + 1;
-    save(`Salary voucher ${label} (${i}).xml`, xml, 'application/xml');
-    if (withGuide) await saveGuide(guide, `Salary check guide ${label} (${i}).xlsx`);
+    const nameOf = (what: 'Tally XML' | 'Check guide') => exportFileName({ prefix: `Salary ${label}`, parties: [], dates: [], count: v.parts?.length || 1, what });
+    save(`${nameOf('Tally XML')}.xml`, xml, 'application/xml');
+    if (withGuide) await saveGuide(guide, `${nameOf('Check guide')}.xlsx`);
     try {
       const ref = await saveSalaryExport(month, { xml, guide, employees: v.included.length, gross: v.totals.gross, net: v.totals.net });
       setExportsDone((c) => [...c, ref]); setExportedIn({ id: ref.id, at: ref.at });
@@ -204,8 +206,9 @@ export function SalaryVouchersPage() {
   const pastDownload = async (r: ExportRef, what: 'xml' | 'guide', i: number) => {
     try {
       const x = await getSalaryExport(month, r.id);
-      if (what === 'xml') save(`Salary voucher ${label} (${i}).xml`, x.xml, 'application/xml');
-      else await saveGuide(x.guide, `Salary check guide ${label} (${i}).xlsx`);
+      const name = exportFileName({ prefix: `Salary ${label} ${i}`, parties: [], dates: [], count: r.employees || 1, what: what === 'xml' ? 'Tally XML' : 'Check guide', at: new Date(r.at) });
+      if (what === 'xml') save(`${name}.xml`, x.xml, 'application/xml');
+      else await saveGuide(x.guide, `${name}.xlsx`);
     } catch (e) { toast(e instanceof Error ? e.message : 'The file did not download.'); }
   };
 

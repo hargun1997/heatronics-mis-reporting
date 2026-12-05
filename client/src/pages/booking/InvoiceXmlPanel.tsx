@@ -15,6 +15,7 @@ import {
   balanced, buildVouchers, checkSteps, HEADS, mergeOverride, type Bill, type Ctx, type OverrideChange, type Voucher, type VoucherStatus,
 } from '../../data/expenseVouchers/model';
 import { checkGuide, exportable, tallyXml } from '../../data/expenseVouchers/exports';
+import { exportFileName } from '../../utils/exportName';
 import { loadContext, readFile, type Context } from '../../data/expenseVouchers/api';
 import { TallyVoucher } from '../accounts/expenseVoucherParts';
 
@@ -91,13 +92,14 @@ export function InvoiceXmlPanel() {
   };
   const download = async (guideToo: boolean) => {
     if (!inFile.length) return;
-    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
-    save(`Invoice vouchers ${stamp}.xml`, tallyXml(vouchers), 'application/xml');
+    const party = (v: Voucher) => v.lines.find((l) => l.kind === 'party')?.ledger ?? v.bill.supplier;
+    const nameOf = (what: 'Tally XML' | 'Check guide') => exportFileName({ parties: inFile.map(party), dates: inFile.map((v) => v.bill.date), count: inFile.length, what });
+    save(`${nameOf('Tally XML')}.xml`, tallyXml(vouchers), 'application/xml');
     if (guideToo) {
       const X = await loadXlsx();
       const wb = X.utils.book_new();
       for (const s of checkGuide(vouchers, 'these invoices')) X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(s.rows), s.name);
-      X.writeFile(wb, `Invoice check guide ${stamp}.xlsx`);
+      X.writeFile(wb, `${nameOf('Check guide')}.xlsx`);
     }
     const at = new Date().toISOString();
     const ids = new Set(inFile.map((v) => v.id));

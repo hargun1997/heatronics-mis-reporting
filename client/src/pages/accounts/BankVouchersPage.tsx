@@ -22,6 +22,7 @@ import { loadXlsx } from '../../utils/xlsxLazy';
 import { mergeLines, parseStatement, type Cell, type StmtLine } from '../../data/bankVouchers/parse';
 import { buildBankVoucher, matchLines, monthRows, type BankCtx, type BankVoucher, type Choice, type TallyBankLine } from '../../data/bankVouchers/model';
 import { bankGuide, bankSteps, bankTallyXml, exportableBank, type GuideSheet } from '../../data/bankVouchers/exports';
+import { exportFileName } from '../../utils/exportName';
 import {
   getExport, getFile, keepFile, loadBankContext, loadTallyLines, loadWork, saveExport, saveWork,
   type BankContext, type ExportRef, type FileRef,
@@ -211,8 +212,9 @@ export function BankVouchersPage() {
     const guide = bankGuide(bank, vouchers, months, extra);
     const ids = inFile.map((v) => v.id);
     const i = exportsDone.length + 1;
-    save(`Bank vouchers ${bank} (${i}).xml`, xml, 'application/xml');
-    if (withGuide) await saveGuide(guide, `Bank check guide ${bank} (${i}).xlsx`);
+    const nameOf = (what: 'Tally XML' | 'Check guide') => exportFileName({ prefix: bank, parties: inFile.map((v) => v.ledger ?? ''), dates: inFile.map((v) => v.stmt.date), count: inFile.length, what });
+    save(`${nameOf('Tally XML')}.xml`, xml, 'application/xml');
+    if (withGuide) await saveGuide(guide, `${nameOf('Check guide')}.xlsx`);
     try {
       const ref = await saveExport(bank, { xml, guide, ids, total: inTotal });
       setExportsDone((cur) => [...cur, ref]);
@@ -234,8 +236,9 @@ export function BankVouchersPage() {
   const pastDownload = async (r: ExportRef, what: 'xml' | 'guide', i: number) => {
     try {
       const x = await getExport(bank, r.id);
-      if (what === 'xml') save(`Bank vouchers ${bank} (${i}).xml`, x.xml, 'application/xml');
-      else await saveGuide(x.guide, `Bank check guide ${bank} (${i}).xlsx`);
+      const name = exportFileName({ prefix: `${bank} bank vouchers ${i}`, parties: [], dates: [], count: r.ids?.length ?? 0, what: what === 'xml' ? 'Tally XML' : 'Check guide', at: new Date(r.at) });
+      if (what === 'xml') save(`${name}.xml`, x.xml, 'application/xml');
+      else await saveGuide(x.guide, `${name}.xlsx`);
     } catch (e) { toast(e instanceof Error ? e.message : 'The file did not download.'); }
   };
 

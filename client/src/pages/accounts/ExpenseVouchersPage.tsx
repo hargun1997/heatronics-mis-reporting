@@ -27,6 +27,7 @@ import { checkGuide, exportable, tallyXml } from '../../data/expenseVouchers/exp
 import { SendToTally } from '../../components/accounts/SendToTally';
 import { expenseSendItems } from '../../data/tallySend/items';
 import { getExport, getFile, loadContext, loadMonth, readFile, saveExport, saveMonth, type Context, type ExportRef, type GuideSheet, type UpFile } from '../../data/expenseVouchers/api';
+import { exportFileName } from '../../utils/exportName';
 import { TallyVoucher } from './expenseVoucherParts';
 
 type Step = 'upload' | 'check' | 'download';
@@ -339,6 +340,9 @@ function VoucherDrawer({ v, left, ledgers, voucherTypes, onClose, onAccept, onUn
 
 // ---------------------------------------------------------------------------------------------------------------------------
 
+/** The party a voucher credits (its Tally party ledger), else the supplier read from the bill. */
+const partyOfVoucher = (v: Voucher) => v.lines.find((l) => l.kind === 'party')?.ledger ?? v.bill.supplier;
+
 export function ExpenseVouchersPage() {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -573,8 +577,9 @@ export function ExpenseVouchersPage() {
     const ids = picked.map((v) => v.id);
     const total = picked.reduce((a, v) => a + (isCredit(v.bill) ? -v.bill.total : v.bill.total), 0);
     const n0 = exportsDone.length + 1;
-    save(`Expense vouchers ${label} (${n0}).xml`, xml, 'application/xml');
-    if (withGuide) saveGuide(await loadXlsx(), guide, `Check guide ${label} (${n0}).xlsx`);
+    const nameOf = (what: 'Tally XML' | 'Check guide') => exportFileName({ parties: picked.map(partyOfVoucher), dates: picked.map((v) => v.bill.date), count: picked.length, what });
+    save(`${nameOf('Tally XML')}.xml`, xml, 'application/xml');
+    if (withGuide) saveGuide(await loadXlsx(), guide, `${nameOf('Check guide')}.xlsx`);
     if (sample) { toast(`Sample XML with ${plural(ids.length, 'voucher')} downloaded. Sample files are not kept.`); return; }
     try {
       const ref = await saveExport(month, { xml, guide, ids, total });
@@ -601,8 +606,11 @@ export function ExpenseVouchersPage() {
   const pastDownload = async (r: ExportRef, what: 'xml' | 'guide', i: number) => {
     try {
       const x = await getExport(month, r.id);
-      if (what === 'xml') save(`Expense vouchers ${label} (${i}).xml`, x.xml, 'application/xml');
-      else saveGuide(await loadXlsx(), x.guide, `Check guide ${label} (${i}).xlsx`);
+      const ids = new Set(r.ids);
+      const vs = vouchers.filter((v) => ids.has(v.id));
+      const name = exportFileName({ parties: vs.map(partyOfVoucher), dates: vs.length ? vs.map((v) => v.bill.date) : [`${month}-01`], count: r.vouchers || vs.length, what: what === 'xml' ? 'Tally XML' : 'Check guide', at: new Date(r.at), prefix: vs.length ? '' : `Expense vouchers ${label} ${i}` });
+      if (what === 'xml') save(`${name}.xml`, x.xml, 'application/xml');
+      else saveGuide(await loadXlsx(), x.guide, `${name}.xlsx`);
     } catch (e) { toast(e instanceof Error ? e.message : 'The file did not download.'); }
   };
   const bookAgain = async (id: string) => {
